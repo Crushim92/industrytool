@@ -369,6 +369,16 @@ look profitable. Rows show "loading" until their history arrives.
      cap, max capital share per item, candidate filters. Output: batches per item, slot use,
      peak capital, weekly profit, market share, and as a diff against the standing plan.
      "Send to Plan" fills a project.
+     Built 2026-12-22: D1 engine/allocate.py (greedy by profit per scarcity-weighted
+     slot-day, bounded by market share, ISK, item share and slots; "Limited by" says which);
+     D2 candidates from the Items table (needs market history; capital held for lead time
+     plus one cycle) and a Weekly section in Settings (capital 20b, item share 25%, 3
+     changes); D3 the Weekly page checks the pick with the real planner and scheduler and
+     cuts it until it fits (at most 4 rounds), then "Replace the standing plan" saves it as a
+     project; D4 the standing plan's diff: at most N item changes (singles, then pairs) that
+     move it furthest towards the best plan, checked the same way, and "Apply these changes".
+     Not yet: swap-based local search beyond the diff, candidate filters, per-character
+     slots. Nothing here has been checked against live ESI data yet.
 
    Out of scope: reading jobs or assets (needs SSO), price prediction, supercapitals.
 
