@@ -74,25 +74,28 @@ def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
     free: dict[SlotKind, list[tuple[Decimal, int]]] = {
         kind: [(Decimal(0), n) for n in range(count)] for kind, count in slots.items()
     }
-    for free_slots in free.values():
-        heapq.heapify(free_slots)
+    for kind_free in free.values():
+        heapq.heapify(kind_free)
 
     # Ready jobs per kind: (batch, -tail, key) orders earlier batches, then longer chains.
     ready: dict[SlotKind, list[tuple[int, Decimal, str]]] = defaultdict(list)
-    ready_at: dict[str, Decimal] = {}  # when its last dependency finished
-
-    def make_ready(key: str, at: Decimal) -> None:
-        job = by_key[key]
-        ready_at[key] = max(at, job.release)
-        heapq.heappush(ready[job.kind], (job.batch, -tails[key], key))
-
-    for job in jobs:
-        if not job.after:
-            make_ready(job.key, Decimal(0))
-
+    # Jobs whose inputs are done but whose batch isn't released yet: (release, key).
+    pending: list[tuple[Decimal, str]] = []
     placed: list[Placed] = []
     finishing: list[tuple[Decimal, str]] = []  # (end, key) of placed jobs not yet counted
     now = Decimal(0)
+
+    def make_ready(key: str) -> None:
+        job = by_key[key]
+        if job.release > now:
+            heapq.heappush(pending, (job.release, key))
+        else:
+            heapq.heappush(ready[job.kind], (job.batch, -tails[key], key))
+
+    for job in jobs:
+        if not job.after:
+            make_ready(job.key)
+
     while True:
         # Count every job finished by now, which may make others ready.
         while finishing and finishing[0][0] <= now:
@@ -101,33 +104,24 @@ def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
             for d in dependents[key]:
                 waiting_on[d] -= 1
                 if not waiting_on[d]:
-                    make_ready(d, max(done_at[k] for k in by_key[d].after))
-        # Fill free slots with ready jobs that may start by now.
+                    make_ready(d)
+        while pending and pending[0][0] <= now:
+            make_ready(heapq.heappop(pending)[1])
+        # Fill free slots with the best ready jobs.
         for kind, queue in ready.items():
-            heap = free.get(kind)
-            if not heap:
-                continue
-            held: list[tuple[int, Decimal, str]] = []
-            while queue and heap[0][0] <= now:
-                entry = heapq.heappop(queue)
-                key = entry[2]
-                if ready_at[key] > now:  # released later
-                    held.append(entry)
-                    continue
-                _, slot = heapq.heappop(heap)
+            free_slots = free.get(kind)
+            while queue and free_slots and free_slots[0][0] <= now:
+                key = heapq.heappop(queue)[2]
+                _, slot = heapq.heappop(free_slots)
                 job = by_key[key]
                 end = now + job.seconds
                 placed.append(Placed(job, slot, now, end))
-                heapq.heappush(heap, (end, slot))
+                heapq.heappush(free_slots, (end, slot))
                 heapq.heappush(finishing, (end, key))
-            for entry in held:
-                heapq.heappush(queue, entry)
-        # Move to the next moment anything can change.
-        moments = [finishing[0][0]] if finishing else []
-        for kind, queue in ready.items():
-            if queue and free.get(kind):
-                soonest = min(ready_at[e[2]] for e in queue)
-                moments.append(max(soonest, free[kind][0][0]))
+        # Move to the next moment anything can change: a job ends, a batch is released,
+        # or a slot frees up for a job already waiting.
+        moments = [h[0][0] for h in (finishing, pending) if h]
+        moments += [free[k][0][0] for k, q in ready.items() if q and free.get(k)]
         later = [m for m in moments if m > now]
         if not later:
             break
