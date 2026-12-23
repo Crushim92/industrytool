@@ -28,6 +28,11 @@ from industrytool.engine.types import Item
 BEST = "best"  # maximize profit: pick the decryptor with the lowest cost
 
 
+# Most units of one item a project can plan. Invention planning grows with the
+# number of copies, so an absurd number would stall the Plan page.
+MAX_UNITS = 1_000_000
+
+
 @dataclass(frozen=True)
 class ProjectItem:
     type_id: int

@@ -141,6 +141,27 @@ def step(p: ProductionPlan, type_id: int):  # type: ignore[no-untyped-def]
     return next(s for s in p.steps if s.item.type_id == type_id)
 
 
+def test_attempts_needed_matches_stepping_one_at_a_time() -> None:
+    from industrytool.engine.plan import _at_least
+
+    for copies in (1, 2, 3, 7, 20):
+        for chance in ("0.17", "0.34", "0.5", "0.9"):
+            for confidence in ("0.5", "0.9", "0.99"):
+                n = copies
+                while _at_least(copies, n, float(chance)) < float(confidence):
+                    n += 1
+                assert attempts_needed(copies, D(chance), D(confidence)) == n
+
+
+def test_attempts_needed_is_fast_for_many_copies() -> None:
+    import time
+
+    start = time.perf_counter()
+    n = attempts_needed(20_000, D("0.4"), D("0.9"))
+    assert 50_000 < n < 51_000  # mean 50,000, plus about 1.28 standard deviations
+    assert time.perf_counter() - start < 5
+
+
 def test_attempts_needed() -> None:
     # 3 copies at 50%: P(>=3 of 8) = 1 - 37/256 = 0.855; P(>=3 of 9) = 1 - 46/512 = 0.910
     assert attempts_needed(3, D("0.5"), D("0.9")) == 9

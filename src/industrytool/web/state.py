@@ -17,7 +17,7 @@ from pathlib import Path
 
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
 from industrytool.catalog.planning import PlannedProject, plan_project
-from industrytool.catalog.settings import Settings
+from industrytool.catalog.settings import MAX_RUNS, Settings
 from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Flag
@@ -33,7 +33,6 @@ from industrytool.store.stock_store import StockStore
 
 log = logging.getLogger(__name__)
 BLUEPRINT_CATEGORY = 9
-MAX_RUNS = 10_000  # runs one item can be costed at from the table
 # A row is highlighted when its excess (whole-run leftovers) is more than this share of its cost.
 EXCESS_WARNING = Decimal("0.25")
 

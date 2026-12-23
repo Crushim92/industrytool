@@ -9,10 +9,11 @@ from urllib.parse import urlencode
 from fastapi.testclient import TestClient
 from starlette.datastructures import QueryParams
 
-from industrytool.catalog.settings import Settings
+from industrytool.catalog.planning import MAX_UNITS
+from industrytool.catalog.settings import MAX_RUNS, Settings
 from industrytool.config import Config, EsiConfig, StorageConfig
 from industrytool.sde.importer import ReleaseInfo, build_database
-from industrytool.web.app import create_app, filter_rows
+from industrytool.web.app import create_app, filter_rows, request_refusal
 from industrytool.web.state import Row
 from tests import sde_fixture as fx
 from tests.test_catalog import PRICES, ec_settings
@@ -31,7 +32,7 @@ def make_client(tmp_path: Path) -> TestClient:
     state = app.state.app_state
     state.save_settings(ec_settings())
     state.prices = PRICES  # stands in for a price refresh
-    return TestClient(app)
+    return TestClient(app, base_url="http://127.0.0.1:8000")
 
 
 def text(html: str) -> str:
@@ -399,3 +400,78 @@ def test_runs_change_during_a_full_run_restarts_it(tmp_path: Path) -> None:
     client.post(f"/item/{fx.MOD_T2}/runs", data={"runs": "5"})
     assert state.settings.runs[fx.MOD_T2] == 5
     assert state.needs_evaluation()  # the next full run picks the new runs up
+
+
+# -- request checks and limits (security review, 2026-12-22) -----------------------
+
+LOCAL = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def test_request_refusal() -> None:
+    def refuse(method: str, **headers: str) -> str | None:
+        return request_refusal(method, {k.replace("_", "-"): v for k, v in headers.items()}, LOCAL)
+
+    assert refuse("GET", host="127.0.0.1:8000") is None
+    assert refuse("GET", host="[::1]:8000") is None
+    assert refuse("GET", host="evil.example:8000") == "unknown host"  # DNS rebinding
+    assert refuse("POST", host="localhost:8000", origin="http://localhost:8000") is None
+    assert refuse("POST", host="localhost:8000") is None  # no Origin, no Sec-Fetch-Site
+    assert refuse("POST", host="localhost:8000", sec_fetch_site="same-origin") is None
+    cross = "cross-site request"
+    assert refuse("POST", host="localhost:8000", origin="https://evil.example") == cross
+    assert refuse("POST", host="localhost:8000", origin="http://localhost:9999") == cross
+    assert refuse("POST", host="localhost:8000", origin="null") == cross
+    assert refuse("POST", host="localhost:8000", sec_fetch_site="cross-site") == cross
+    assert refuse("GET", host="localhost:8000", origin="https://evil.example") is None
+
+
+def test_cross_site_post_and_unknown_host_are_refused(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    store = client.app.state.app_state.projects()  # type: ignore[attr-defined]
+    project = store.create("Keep me")
+    r = client.post(
+        f"/project/{project.project_id}/delete", headers={"Origin": "https://evil.example"}
+    )
+    assert r.status_code == 403
+    assert store.get(project.project_id) is not None
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 403
+    same = client.post(
+        f"/project/{project.project_id}/delete",
+        headers={"Origin": "http://127.0.0.1:8000"},
+        follow_redirects=False,
+    )
+    assert same.status_code == 303
+    assert store.get(project.project_id) is None
+
+
+def test_names_never_go_into_inline_script(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    nasty = "x');alert(1);('"
+    client.post("/project/new", data={"name": nasty})
+    page = client.get("/plan").text
+    assert "onsubmit" not in page
+    assert 'data-confirm="Delete project x&#39;);alert(1);(&#39;?"' in page
+    client.post("/stock", data={"site": "null EC", "text": "Damage Control I 1"})
+    assert "onsubmit" not in client.get("/stock").text
+
+
+def test_stock_only_for_known_sites(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    r = client.post("/stock", data={"site": "<b>nowhere</b>", "text": "Damage Control I 1"})
+    assert r.status_code == 400
+    assert "<b>nowhere</b>" not in client.app.state.app_state.stock()  # type: ignore[attr-defined]
+
+
+def test_runs_and_units_are_capped(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post(f"/item/{fx.MOD_T2}/settings", data={"runs": str(10**12)})
+    assert state.settings.runs[fx.MOD_T2] == MAX_RUNS
+    assert Settings(runs={1: 10**9, 2: 0}).runs == {1: MAX_RUNS, 2: 1}
+
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": str(10**12)})
+    store = state.projects()
+    project = store.current()
+    assert project.items[0].units == MAX_UNITS
+    store.add(project, [(fx.MOD_T2, 5)])  # adding to a full item stays at the cap
+    assert store.get(project.project_id).items[0].units == MAX_UNITS

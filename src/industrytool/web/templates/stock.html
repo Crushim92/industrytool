@@ -26,7 +26,7 @@
         <td class="num">{{ count }}</td>
         <td class="num">{{ value | isk(0) }}</td>
         <td>{% if stored %}
-          <form method="post" action="/stock/delete" class="inline" onsubmit="return confirm('Delete the stockpile at {{ name }}?')">
+          <form method="post" action="/stock/delete" class="inline" data-confirm="Delete the stockpile at {{ name }}?">
             <input type="hidden" name="site" value="{{ name }}"><button class="small secondary">Delete</button>
           </form>{% endif %}</td>
       </tr>

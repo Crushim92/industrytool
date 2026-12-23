@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from industrytool.catalog.planning import BEST, ProjectItem
+from industrytool.catalog.planning import BEST, MAX_UNITS, ProjectItem
 from industrytool.store.db import migrate
 from industrytool.store.schema import APP_MIGRATIONS
 
@@ -88,7 +88,14 @@ class ProjectStore:
         return project
 
     def save(self, project: Project) -> None:
-        """Write the project's name, options and items, and make it the current one."""
+        """Write the project's name, options and items, and make it the current one.
+
+        Units are kept from 1 to MAX_UNITS.
+        """
+        project.items = [
+            ProjectItem(i.type_id, max(1, min(i.units, MAX_UNITS)), i.decryptor)
+            for i in project.items
+        ]
         self._db.execute("BEGIN")
         try:
             self._db.execute(

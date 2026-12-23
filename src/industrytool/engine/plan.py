@@ -200,10 +200,18 @@ def attempts_needed(copies: int, chance: Decimal, confidence: Decimal) -> int:
     if confidence >= 1:
         raise PlanError("confidence must be below 100%")
     p, target = float(chance), float(confidence)
-    n = copies
-    while _at_least(copies, n, p) < target:
-        n += 1
-    return n
+    # P(at least `copies` in n) rises with n, so binary search for the fewest n.
+    # Each probe costs O(copies); stepping n one at a time would be O(copies^2).
+    low, high = copies - 1, max(copies, math.ceil(copies / p))  # low always fails
+    while _at_least(copies, high, p) < target:
+        low, high = high, high * 2
+    while high - low > 1:
+        mid = (low + high) // 2
+        if _at_least(copies, mid, p) < target:
+            low = mid
+        else:
+            high = mid
+    return high
 
 
 def _at_least(k: int, n: int, p: float) -> float:

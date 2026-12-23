@@ -162,7 +162,13 @@ def cmd_serve(cfg: Config, args: argparse.Namespace) -> int:
 
     from industrytool.web.app import create_app
 
-    uvicorn.run(create_app(cfg), host=args.host, port=args.port, log_level="info")
+    # Serving on a specific address (e.g. a LAN IP) means answering to that name too.
+    hosts = [*args.allow_host]
+    if args.host not in ("0.0.0.0", "::"):
+        hosts.append(args.host)
+    uvicorn.run(
+        create_app(cfg, allowed_hosts=hosts), host=args.host, port=args.port, log_level="info"
+    )
     return 0
 
 
@@ -188,6 +194,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     serve = sub.add_parser("serve", help="run the web UI")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--allow-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also answer to this host name or IP (localhost always works); repeatable",
+    )
 
     args = parser.parse_args(argv)
     logging.basicConfig(

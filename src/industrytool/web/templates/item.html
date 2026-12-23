@@ -58,7 +58,7 @@
         <button class="secondary" name="go" value="1">Add and open plan</button>
       </form>
       <form method="post" action="/item/{{ result.info.item.type_id }}/settings" class="stack">
-        <label>Runs <input type="number" name="runs" min="1" value="{{ runs }}"></label>
+        <label>Runs <input type="number" name="runs" min="1" max="{{ max_runs }}" value="{{ runs }}"></label>
         {% if not result.invention and plan.activity.value != 'reaction' %}
         <label>ME <input type="number" name="me" min="0" max="10" value="{{ override.me if override else plan.me }}"></label>
         <label>TE <input type="number" name="te" min="0" max="20" step="2" value="{{ override.te if override else plan.te }}"></label>

@@ -16,6 +16,13 @@
   }
   addBack(document);
 
+  // Forms that ask first. The question is in data-confirm, never in inline script,
+  // so names typed by the user (projects, sites) can't run as code.
+  document.addEventListener("submit", function (e) {
+    var question = e.target.getAttribute && e.target.getAttribute("data-confirm");
+    if (question && !window.confirm(question)) e.preventDefault();
+  });
+
   // Re-apply filters as they change. Ticks inside a dropdown apply when it closes,
   // so several can be picked at once; the search box applies after a short pause.
   var filters = document.getElementById("filters");

@@ -9,9 +9,13 @@ from __future__ import annotations
 from decimal import Decimal
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from industrytool.engine.types import Activity
+
+# Most runs one item can be costed at, from the table or its settings, so a mistyped
+# or forged number can't stall every recompute.
+MAX_RUNS = 10_000
 
 
 class ShipClass(StrEnum):
@@ -106,6 +110,12 @@ class Settings(_Model):
     runs: dict[int, int] = Field(default_factory=dict)  # product type -> runs to cost
     favorites: list[int] = Field(default_factory=list)
     blacklist: list[int] = Field(default_factory=list)
+
+    @field_validator("runs")
+    @classmethod
+    def _clamp_runs(cls, runs: dict[int, int]) -> dict[int, int]:
+        """Keep runs from 1 to MAX_RUNS; clamped, not refused, so old files still load."""
+        return {t: max(1, min(r, MAX_RUNS)) for t, r in runs.items()}
 
 
 INPUT_MODES = {

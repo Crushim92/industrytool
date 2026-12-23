@@ -9,19 +9,31 @@ from contextlib import asynccontextmanager
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from starlette.datastructures import QueryParams
 
 from industrytool.catalog.facilities import SettingsError
-from industrytool.catalog.planning import PlannedProject, ProjectItem, decryptor_options
+from industrytool.catalog.planning import (
+    MAX_UNITS,
+    PlannedProject,
+    ProjectItem,
+    decryptor_options,
+)
 from industrytool.catalog.settings import (
     INPUT_MODES,
+    MAX_RUNS,
     BlueprintOverride,
     FacilitySettings,
     PriceSide,
@@ -38,6 +50,10 @@ from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web.state import AppState, Row
 
 HERE = Path(__file__).parent
+# Host names the app answers to. Any other Host header is refused, which blocks DNS
+# rebinding (a web page whose domain points at 127.0.0.1).
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SORTABLE = {
     "name",
     "group",
@@ -184,8 +200,40 @@ def sort_rows(rows: list[Row], key: str, descending: bool) -> list[Row]:
 # -- app --------------------------------------------------------------------------
 
 
-def create_app(config: Config, *, start_background: bool = True) -> FastAPI:
+def _host_name(netloc: str) -> str:
+    """Host name of a Host header or URL netloc, without port or IPv6 brackets."""
+    return (urlsplit("//" + netloc).hostname or "").lower()
+
+
+def request_refusal(method: str, headers: Any, allowed_hosts: frozenset[str]) -> str | None:
+    """Why a request must be refused, or None to let it through.
+
+    Every request must name an allowed host. A request that changes something must
+    also come from this app's own pages: another site's page could otherwise submit
+    a form to it (cross-site request forgery).
+    """
+    host = headers.get("host", "")
+    if _host_name(host) not in allowed_hosts:
+        return "unknown host"
+    if method not in UNSAFE_METHODS:
+        return None
+    origin = headers.get("origin")
+    if origin is not None:
+        return None if urlsplit(origin).netloc.lower() == host.lower() else "cross-site request"
+    if headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        return "cross-site request"
+    return None
+
+
+def create_app(
+    config: Config,
+    *,
+    start_background: bool = True,
+    allowed_hosts: Iterable[str] = (),
+) -> FastAPI:
+    """The web app. ``allowed_hosts`` adds host names to localhost's."""
     state = AppState(config)
+    hosts = LOCAL_HOSTS | {h.strip("[]").lower() for h in allowed_hosts}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
@@ -198,12 +246,23 @@ def create_app(config: Config, *, start_background: bool = True) -> FastAPI:
 
     app = FastAPI(title="industrytool", lifespan=lifespan)
     app.state.app_state = state
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next: Any) -> Response:
+        refusal = request_refusal(request.method, request.headers, hosts)
+        if refusal is not None:
+            return PlainTextResponse(f"Refused: {refusal}.", status_code=403)
+        response: Response = await call_next(request)
+        return response
+
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     # Changes whenever a static file does, so browsers never use a stale copy.
     asset_version = str(int(max(f.stat().st_mtime for f in (HERE / "static").iterdir())))
     templates.env.globals["asset_version"] = asset_version
     templates.env.globals["run_choices"] = RUN_CHOICES
+    templates.env.globals["max_runs"] = MAX_RUNS
+    templates.env.globals["max_units"] = MAX_UNITS
     templates.env.filters.update(isk=isk, pct=pct, duration=duration, age=age, staleness=staleness)
 
     def render(request: Request, name: str, **context: Any) -> HTMLResponse:
@@ -391,7 +450,7 @@ def create_app(config: Config, *, start_background: bool = True) -> FastAPI:
         back: str = Form(""),
     ) -> Response:
         settings = state.settings.model_copy(deep=True)
-        settings.runs[type_id] = max(1, runs)
+        settings.runs[type_id] = max(1, min(runs, MAX_RUNS))
         result, _ = state.evaluate_one(type_id)
         if result is not None and result.evaluation is not None and me != "" and te != "":
             bp_id = result.evaluation.plan.blueprint_type_id
@@ -472,7 +531,9 @@ def create_app(config: Config, *, start_background: bool = True) -> FastAPI:
         site: str = Form(...),
         text: str = Form(""),
         mode: str = Form("replace"),
-    ) -> HTMLResponse:
+    ) -> Response:
+        if site not in state.stock_sites():
+            return PlainTextResponse(f"No build site called {site!r}.", status_code=400)
         report = state.save_stock(site, text, add=mode == "add")
         return stock_page(request, site, report)
 

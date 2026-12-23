@@ -35,7 +35,7 @@
     {% for i in project.items %}
       <tr>
         <td>{{ names.get(i.type_id, 'type %d' % i.type_id) }}<input type="hidden" name="item_type" value="{{ i.type_id }}"></td>
-        <td class="num"><input type="number" name="item_units" value="{{ i.units }}" min="1" style="width:7em"></td>
+        <td class="num"><input type="number" name="item_units" value="{{ i.units }}" min="1" max="{{ max_units }}" style="width:7em"></td>
         <td>
           {% if i.type_id in inventable %}
             {% set profits = decryptor_profits.get(i.type_id, {}) %}
@@ -56,7 +56,7 @@
     {% endfor %}
     <tr>
       <td><input name="add_item" list="products" placeholder="Add an item by name" size="35"></td>
-      <td class="num"><input type="number" name="add_units" value="1" min="1" style="width:7em"></td>
+      <td class="num"><input type="number" name="add_units" value="1" min="1" max="{{ max_units }}" style="width:7em"></td>
       <td colspan="2"></td>
     </tr>
   </table>
@@ -75,7 +75,7 @@
     Estimated profits in the decryptor list are for that item alone, before stock.
     The units you plan are never taken from stock.</p>
 </form>
-<form method="post" action="/project/{{ project.project_id }}/delete" class="inline" onsubmit="return confirm('Delete project {{ project.name }}?')">
+<form method="post" action="/project/{{ project.project_id }}/delete" class="inline" data-confirm="Delete project {{ project.name }}?">
   <button class="small secondary">Delete this project</button>
 </form>
 {% endif %}
