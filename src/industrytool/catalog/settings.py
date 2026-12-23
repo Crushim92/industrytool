@@ -65,6 +65,15 @@ class SlotSettings(_Model):
     cycle_days: Decimal = Field(default=Decimal(7), gt=0, le=90)
 
 
+class WeeklySettings(_Model):
+    """The weekly allocator's limits, and the standing plan it suggests changes to."""
+
+    capital: Decimal = Field(default=Decimal(20_000_000_000), ge=0)  # ISK tied up at most
+    max_item_share: Decimal = Field(default=Decimal("0.25"), gt=0, le=1)  # of the capital
+    max_changes: int = Field(default=3, ge=0, le=100)  # items changed per cycle
+    standing_project: int | None = None  # project id of the running weekly plan
+
+
 class BlueprintOverride(_Model):
     me: int = Field(ge=0, le=10)
     te: int = Field(ge=0, le=20)
@@ -111,6 +120,7 @@ class Settings(_Model):
     )
     skills: SkillSettings = SkillSettings()
     slots: SlotSettings = SlotSettings()
+    weekly: WeeklySettings = WeeklySettings()
     market: MarketSettingsModel = MarketSettingsModel()
     invention: InventionSettings = InventionSettings()
     default_me: int = Field(default=10, ge=0, le=10)

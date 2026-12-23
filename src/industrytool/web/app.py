@@ -974,6 +974,13 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "science": int(form.get("slots_science") or 11),
             "cycle_days": dec("cycle_days", "7"),
         },
+        weekly={
+            "capital": dec("weekly_capital", "20000000000").to_integral_value(),
+            "max_item_share": dec("weekly_item_share_pct", "25") / 100,
+            "max_changes": int(form.get("weekly_max_changes") or 3),
+            # Chosen on the Weekly page, not here.
+            "standing_project": current.weekly.standing_project,
+        },
         blueprints={k: v.model_dump() for k, v in overrides.items()},
         owned_blueprints=owned,
     )

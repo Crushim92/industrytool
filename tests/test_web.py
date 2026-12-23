@@ -669,3 +669,24 @@ def test_plan_page_with_too_many_jobs(tmp_path: Path, monkeypatch: pytest.Monkey
     page = text(client.get("/plan").text)
     assert "Not scheduled:" in page and "Plan fewer units" in page
     assert "To buy" in page  # the rest of the plan still shows
+
+
+def test_weekly_settings_round_trip(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    settings = state.settings.model_copy(deep=True)
+    settings.weekly.standing_project = 7
+    state.save_settings(settings)
+    fields = dict(form_fields(client.get("/settings").text, "/settings"))
+    assert fields["weekly_capital"] == "20000000000"
+    fields.update(weekly_capital="5000000000", weekly_item_share_pct="40", weekly_max_changes="2")
+    client.post(
+        "/settings",
+        content=urlencode(list(fields.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    weekly = state.settings.weekly
+    assert (weekly.capital, weekly.max_item_share, weekly.max_changes) == (
+        D(5_000_000_000), D("0.4"), 2,
+    )  # fmt: skip
+    assert weekly.standing_project == 7  # not on the form: kept

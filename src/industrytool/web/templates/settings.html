@@ -100,6 +100,14 @@
   </section>
 
   <section>
+    <h2>Weekly plan</h2>
+    <p class="muted">Limits for the suggestions on the Weekly page.</p>
+    <label>Most ISK tied up <input name="weekly_capital" value="{{ '{:.0f}'.format(settings.weekly.capital) }}"></label>
+    <label title="So one item's market can't sink the whole operation">Most of that in one item, % <input name="weekly_item_share_pct" class="short" value="{{ settings.weekly.max_item_share * 100 }}"></label>
+    <label title="Items added, dropped or resized per cycle, so the operation changes slowly">Most items changed per cycle <input type="number" name="weekly_max_changes" min="0" max="100" value="{{ settings.weekly.max_changes }}"></label>
+  </section>
+
+  <section>
     <h2>Skills</h2>
     <label>All skills at level <input type="number" name="default_skill_level" min="0" max="5" value="{{ settings.skills.default_level }}"></label>
     <label>Exceptions <span class="muted">one per line: <code>Skill name = level</code></span>
