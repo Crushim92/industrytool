@@ -1,0 +1,56 @@
+"""Schema of the app database (market data and settings). Append-only list."""
+
+from __future__ import annotations
+
+from industrytool.store.db import Migration
+
+APP_MIGRATIONS = (
+    Migration(
+        1,
+        """
+        CREATE TABLE fetch_log (
+            dataset TEXT PRIMARY KEY, fetched_at REAL NOT NULL, rows INTEGER NOT NULL);
+        CREATE TABLE adjusted_prices (
+            type_id INTEGER PRIMARY KEY, adjusted_price TEXT, average_price TEXT);
+        CREATE TABLE cost_indices (
+            solar_system_id INTEGER NOT NULL, activity TEXT NOT NULL, cost_index TEXT NOT NULL,
+            PRIMARY KEY (solar_system_id, activity)) WITHOUT ROWID;
+        CREATE TABLE order_books (
+            region_id INTEGER NOT NULL, location_id INTEGER NOT NULL, type_id INTEGER NOT NULL,
+            best_sell TEXT, best_buy TEXT, sell_volume INTEGER NOT NULL,
+            buy_volume INTEGER NOT NULL,
+            PRIMARY KEY (region_id, location_id, type_id)) WITHOUT ROWID;
+        """,
+    ),
+    Migration(
+        2,
+        """
+        CREATE TABLE settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, updated_at REAL NOT NULL);
+        """,
+    ),
+    Migration(
+        3,
+        """
+        CREATE TABLE stockpiles (
+            site TEXT PRIMARY KEY, updated_at REAL NOT NULL);
+        CREATE TABLE stock_items (
+            site TEXT NOT NULL REFERENCES stockpiles (site) ON DELETE CASCADE,
+            type_id INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK (quantity > 0),
+            PRIMARY KEY (site, type_id)) WITHOUT ROWID;
+        """,
+    ),
+    Migration(
+        4,
+        """
+        CREATE TABLE projects (
+            project_id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+            options TEXT NOT NULL, updated_at REAL NOT NULL);
+        CREATE TABLE project_items (
+            project_id INTEGER NOT NULL REFERENCES projects (project_id) ON DELETE CASCADE,
+            position INTEGER NOT NULL, type_id INTEGER NOT NULL,
+            units INTEGER NOT NULL CHECK (units > 0), decryptor TEXT NOT NULL,
+            PRIMARY KEY (project_id, type_id)) WITHOUT ROWID;
+        """,
+    ),
+)

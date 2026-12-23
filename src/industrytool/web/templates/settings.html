@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Settings · The Black Book{% endblock %}
+{% block body %}
+{% if error %}<div class="notice error">Not saved: {{ error }}</div>{% endif %}
+{% if saved %}<div class="notice ok">Saved. The item table is being recalculated.</div>{% endif %}
+
+<datalist id="structures">{% for s in structures %}<option value="{{ s }}">{% endfor %}</datalist>
+<datalist id="rigs">{% for r in rigs %}<option value="{{ r }}">{% endfor %}</datalist>
+
+<form method="post" action="/settings" class="settings">
+  <section class="wide">
+    <h2>Facilities</h2>
+    <p class="muted">The first facility that allows an activity and hull class is used for it.
+      Structure and rig bonuses come from the SDE; rig bonuses scale with the system's security.
+      Reactions need a refinery in low or null sec.</p>
+    {% set facilities = settings.facilities %}
+    <input type="hidden" name="facility_count" value="{{ facilities | length }}">
+    {% for f in facilities + [none] %}
+      {% set i = loop.index0 %}
+      <fieldset class="facility">
+        <legend>{{ f.name if f else 'Add a facility' }}</legend>
+        <label>Name <input name="f{{ i }}_name" value="{{ f.name if f }}"></label>
+        <label>Structure <input name="f{{ i }}_structure" list="structures" value="{{ f.structure or '' if f }}" placeholder="empty = NPC station"></label>
+        <label>System <input name="f{{ i }}_system" value="{{ f.system if f }}"></label>
+        <label>Facility tax % <input name="f{{ i }}_tax" class="short" value="{{ (f.tax * 100) | string if f and f.tax is not none }}" placeholder="NPC rate"></label>
+        <div class="rigs">
+          {% for n in range(3) %}
+            <label>Rig {{ n + 1 }} <input name="f{{ i }}_rigs" list="rigs" value="{{ f.rigs[n] if f and f.rigs | length > n }}"></label>
+          {% endfor %}
+        </div>
+        <div class="checks"><span class="label">Activities</span>
+          {% for a in activities %}
+            <label><input type="checkbox" name="f{{ i }}_activities" value="{{ a.value }}" {{ 'checked' if f and a in f.activities }}>{{ a.value | replace('_', ' ') }}</label>
+          {% endfor %}
+        </div>
+        <div class="checks"><span class="label">Hulls</span>
+          {% for c in ship_classes %}
+            <label><input type="checkbox" name="f{{ i }}_classes" value="{{ c.value }}" {{ 'checked' if (f and c in f.ship_classes) or (not f and c.value == 'standard') }}>{{ c.value }}</label>
+          {% endfor %}
+        </div>
+        {% if f %}<label class="danger"><input type="checkbox" name="f{{ i }}_delete" value="1"> delete</label>{% endif %}
+      </fieldset>
+    {% endfor %}
+  </section>
+
+  <div class="column">
+  <section>
+    <h2>Market</h2>
+    <label>Trade hub
+      <select name="hub">
+        {% for label, region, station in hubs %}
+          <option value="{{ loop.index0 }}" {{ 'selected' if settings.market.region_id == region }}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+    <label><input type="checkbox" name="region_wide" value="1" {{ 'checked' if settings.market.station_id is none }}> Use the whole region, not just the hub station</label>
+    <label>Buy inputs at
+      <select name="input_price">
+        <option value="sell" {{ 'selected' if settings.market.input_price.value == 'sell' }}>lowest sell order (buy now)</option>
+        <option value="buy" {{ 'selected' if settings.market.input_price.value == 'buy' }}>highest buy order (place orders, + broker fee)</option>
+      </select></label>
+    <label>Sell products at
+      <select name="output_price">
+        <option value="sell" {{ 'selected' if settings.market.output_price.value == 'sell' }}>lowest sell order (list them)</option>
+        <option value="buy" {{ 'selected' if settings.market.output_price.value == 'buy' }}>highest buy order (sell now, no broker fee)</option>
+      </select></label>
+    <label>Accounting <input type="number" name="accounting_level" min="0" max="5" value="{{ settings.market.accounting_level }}"></label>
+    <label>Broker Relations <input type="number" name="broker_relations_level" min="0" max="5" value="{{ settings.market.broker_relations_level }}"></label>
+    <label>Faction standing <input name="faction_standing" class="short" value="{{ settings.market.faction_standing }}"></label>
+    <label>Corp standing <input name="corp_standing" class="short" value="{{ settings.market.corp_standing }}"></label>
+    <label>Shipping ISK per m³ <input name="shipping_per_m3" class="short" value="{{ settings.market.shipping_per_m3 }}"></label>
+    <label>Shipping collateral % <input name="shipping_collateral_pct" class="short" value="{{ settings.market.shipping_collateral_rate * 100 }}"></label>
+    <label>Shipping materials in, ISK per m³ <input name="shipping_in_per_m3" class="short" value="{{ settings.market.shipping_in_per_m3 }}"></label>
+    <label><input type="checkbox" name="use_custom_prices" value="1" {{ 'checked' if settings.market.use_custom_prices }}> Use custom prices</label>
+    <label>Custom prices <span class="muted">one per line: <code>Item name = price</code></span>
+      <textarea name="custom_prices" rows="4">{{ text.custom_prices }}</textarea></label>
+  </section>
+
+  <section>
+    <h2>Invention</h2>
+    <p class="muted">The decryptor is chosen at the top of the <a href="/">Items</a> page, and per item in a plan.</p>
+    <label>Relic for T3
+      <select name="relic">
+        {% for r in ['Intact', 'Malfunctioning', 'Wrecked'] %}
+          <option {{ 'selected' if settings.invention.relic == r }}>{{ r }}</option>
+        {% endfor %}
+      </select></label>
+  </section>
+  </div>
+
+  <div class="column">
+  <section>
+    <h2>Skills</h2>
+    <label>All skills at level <input type="number" name="default_skill_level" min="0" max="5" value="{{ settings.skills.default_level }}"></label>
+    <label>Exceptions <span class="muted">one per line: <code>Skill name = level</code></span>
+      <textarea name="skills" rows="4">{{ text.skills }}</textarea></label>
+  </section>
+
+  <section>
+    <h2>Blueprints</h2>
+    <label>Default ME <input type="number" name="default_me" min="0" max="10" value="{{ settings.default_me }}"></label>
+    <label>Default TE <input type="number" name="default_te" min="0" max="20" step="2" value="{{ settings.default_te }}"></label>
+    <label>ME/TE per blueprint <span class="muted"><code>Blueprint or item name = ME/TE</code></span>
+      <textarea name="blueprints" rows="4">{{ text.blueprints }}</textarea></label>
+    <label>Blueprints you own that NPCs do not sell <span class="muted">(faction, LP store…), one per line</span>
+      <textarea name="owned" rows="3">{{ text.owned }}</textarea></label>
+    <label>Inputs
+      <select name="input_mode" title="For components, reactions and other inputs that can be built. Always buy / Always build still win.">
+        {% for value, label in input_modes.items() %}
+          <option value="{{ value }}" {{ 'selected' if current_mode == value }}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+    <label>Longest job in a plan, days <span class="muted">(longer jobs are split; 0 = no limit)</span>
+      <input name="max_job_days" class="short" value="{{ settings.max_job_days }}"></label>
+    <label><input type="checkbox" name="alpha_clone" value="1" {{ 'checked' if settings.alpha_clone }}> Alpha clone (adds 0.25% job tax)</label>
+  </section>
+
+  </div>
+
+  <section class="wide">
+    <h2>Always buy, always build</h2>
+    <p class="muted">Overrides the cheaper-of-build-or-buy choice for these items wherever they appear,
+      in the item table and in build plans. One item name per line. The buttons in an item's build tree change these lists too.</p>
+    <div class="detail-grid">
+      <label>Always buy <span class="muted">(never build, even when cheaper)</span>
+        <textarea name="force_buy" rows="8">{{ text.force_buy }}</textarea></label>
+      <label>Always build <span class="muted">(never buy, even when dearer)</span>
+        <textarea name="force_build" rows="8">{{ text.force_build }}</textarea></label>
+    </div>
+  </section>
+
+
+  <div class="actions"><button>Save settings</button></div>
+</form>
+{% endblock %}

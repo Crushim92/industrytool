@@ -1,0 +1,457 @@
+"""Shared state of the web app: data, settings, cached results, background jobs.
+
+Evaluating every buildable item takes several seconds, so it runs in a
+background thread whenever settings or prices change; requests read the last
+finished result set. All database access opens its own connection, so threads
+never share one.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+
+from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
+from industrytool.catalog.planning import PlannedProject, plan_project
+from industrytool.catalog.settings import Settings
+from industrytool.catalog.static import StaticData
+from industrytool.config import Config, load_game_constants
+from industrytool.engine.build import Flag
+from industrytool.engine.constants import GameConstants
+from industrytool.esi import EsiClient, HttpCache
+from industrytool.market.data import MarketStore
+from industrytool.sde import SdeSync
+from industrytool.stock.parse import ParsedStock, parse_stock
+from industrytool.store import connect
+from industrytool.store.project_store import Project, ProjectStore
+from industrytool.store.settings_store import SettingsStore
+from industrytool.store.stock_store import StockStore
+
+log = logging.getLogger(__name__)
+BLUEPRINT_CATEGORY = 9
+MAX_RUNS = 10_000  # runs one item can be costed at from the table
+# A row is highlighted when its excess (whole-run leftovers) is more than this share of its cost.
+EXCESS_WARNING = Decimal("0.25")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One line of the item table: plain values, ready to filter and sort."""
+
+    type_id: int
+    name: str
+    group: str
+    category: str
+    tech: str
+    ship_class: str
+    activity: str
+    obtainable: bool
+    runs: int
+    quantity: int
+    seconds: Decimal | None
+    cost: Decimal | None
+    revenue: Decimal | None
+    fees: Decimal | None
+    shipping: Decimal | None
+    profit: Decimal | None
+    roi: Decimal | None
+    isk_per_hour: Decimal | None
+    isk_per_m3: Decimal | None
+    me: int | None
+    te: int | None
+    on_market: int | None
+    decryptor: str | None
+    flags: tuple[str, ...]
+    average_price: bool = False  # sell price is CCP's average: no orders at the hub
+    excess: Decimal | None = None  # leftovers from whole runs, at buy prices; inside cost
+    custom_runs: bool = False  # runs set for this item, not the default of 1
+
+    @property
+    def mostly_excess(self) -> bool:
+        return bool(self.excess and self.cost and self.excess > self.cost * EXCESS_WARNING)
+
+
+@dataclass
+class JobStatus:
+    running: bool = False
+    message: str = ""
+    error: str | None = None
+    finished_at: float | None = None
+    done: int = 0
+    total: int = 0
+
+
+@dataclass
+class Results:
+    rows: list[Row] = field(default_factory=list)
+    computed_at: float | None = None
+    settings_version: int = -1
+    prices_version: int = -1
+
+
+class AppState:
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.constants: GameConstants = load_game_constants()
+        self.lock = threading.RLock()
+        self.static: StaticData | None = None
+        self.settings: Settings = self._settings_store().load()
+        self.settings_version = 0
+        self.prices: Prices | None = None
+        self.prices_version = 0
+        self.results = Results()
+        self.jobs: dict[str, JobStatus] = {
+            "evaluate": JobStatus(),
+            "prices": JobStatus(),
+            "sde": JobStatus(),
+        }
+        self._stop = threading.Event()
+        self.load_static()
+        self.load_prices()
+
+    # -- storage ---------------------------------------------------------------
+
+    @property
+    def db_path(self) -> Path:
+        return self.config.storage.database_path
+
+    def _settings_store(self) -> SettingsStore:
+        return SettingsStore(connect(self.db_path))
+
+    def _market_store(self) -> MarketStore:
+        return MarketStore(connect(self.db_path))
+
+    def _stock_store(self) -> StockStore:
+        return StockStore(connect(self.db_path))
+
+    def sde_sync(self) -> SdeSync:
+        return SdeSync(self.config)
+
+    def load_static(self) -> None:
+        path = self.config.storage.sde_dir / "sde.sqlite3"
+        if not path.exists():
+            return
+        try:
+            static = StaticData(path)
+        except RuntimeError as exc:  # built by an older importer
+            log.warning("%s", exc)
+            return
+        with self.lock:
+            self.static = static
+            self.settings_version += 1  # forces a re-evaluation
+
+    def load_prices(self) -> None:
+        store = self._market_store()
+        prices = store.prices(self.settings.market)
+        with self.lock:
+            self.prices = prices if prices.as_of is not None else None
+            self.prices_version += 1
+
+    def save_settings(self, settings: Settings) -> None:
+        market_changed = settings.market.model_dump() != self.settings.market.model_dump()
+        self._settings_store().save(settings)
+        with self.lock:
+            self.settings = settings
+            self.settings_version += 1
+        if market_changed:
+            self.load_prices()
+
+    def catalog(self, *, assume_owned: bool = False) -> Catalog | None:
+        with self.lock:
+            static, prices, settings = self.static, self.prices, self.settings
+        if static is None or prices is None:
+            return None
+        return Catalog(static, settings, prices, self.constants, assume_owned=assume_owned)
+
+    def decryptor_names(self) -> list[str]:
+        """Names of the decryptors in the SDE (not "No decryptor")."""
+        with self.lock:
+            static = self.static
+        if static is None:
+            return []
+        group = self.constants.invention.decryptor_group
+        return sorted(
+            t.item.name for t in static.types.values() if t.published and t.group_name == group
+        )
+
+    # -- background jobs ----------------------------------------------------------
+
+    def _run(self, name: str, message: str, target: object) -> bool:
+        job = self.jobs[name]
+        with self.lock:
+            if job.running:
+                return False
+            job.running, job.message, job.error = True, message, None
+            job.done = job.total = 0
+
+        def runner() -> None:
+            try:
+                target()  # type: ignore[operator]
+            except Exception as exc:
+                log.exception("%s failed", name)
+                job.error = f"{type(exc).__name__}: {exc}"
+            finally:
+                job.running = False
+                job.finished_at = time.time()
+
+        threading.Thread(target=runner, name=name, daemon=True).start()
+        return True
+
+    def start_evaluate(self) -> bool:
+        return self._run("evaluate", "Costing every item", self._evaluate_all)
+
+    def start_price_refresh(self) -> bool:
+        return self._run("prices", "Fetching prices, cost indices and orders", self._refresh)
+
+    def start_sde_update(self) -> bool:
+        return self._run("sde", "Checking for a new SDE release", self._sde_update)
+
+    def needs_evaluation(self) -> bool:
+        with self.lock:
+            return (
+                self.static is not None
+                and self.prices is not None
+                and (
+                    self.results.settings_version != self.settings_version
+                    or self.results.prices_version != self.prices_version
+                )
+            )
+
+    def _refresh(self) -> None:
+        cache = HttpCache(self.db_path.with_name("http_cache.sqlite3"))
+        esi = EsiClient(self.config.esi, cache)
+        try:
+            self._market_store().refresh(esi, self.settings.market)
+        finally:
+            esi.close()
+            cache.close()
+        self.load_prices()
+        self.start_evaluate()
+
+    def _sde_update(self) -> None:
+        sync = self.sde_sync()
+        try:
+            result = sync.update()
+        finally:
+            sync.close()
+        with self.lock:
+            current = self.static.release.get("release") if self.static else None
+        if result.live_release != current:
+            self.load_static()
+            self.start_evaluate()
+
+    def _evaluate_all(self) -> None:
+        with self.lock:
+            settings_version, prices_version = self.settings_version, self.prices_version
+        owned, assumed = self.catalog(), self.catalog(assume_owned=True)
+        if owned is None or assumed is None:
+            return
+        entries = owned.entries()
+        job = self.jobs["evaluate"]
+        job.total = len(entries)
+        rows: list[Row] = []
+        for i, entry in enumerate(entries):
+            row = _evaluate_row(entry, owned, assumed)
+            if row is not None:
+                rows.append(row)
+            job.done = i + 1
+        with self.lock:
+            self.results = Results(rows, time.time(), settings_version, prices_version)
+
+    def set_runs(self, type_id: int, runs: int) -> None:
+        """Cost one item at ``runs`` runs, re-costing only its row of the table."""
+        runs = max(1, min(runs, MAX_RUNS))
+        with self.lock:
+            settings = self.settings.model_copy(deep=True)
+            if runs == 1:
+                settings.runs.pop(type_id, None)
+            else:
+                settings.runs[type_id] = runs
+            self._settings_store().save(settings)
+            self.settings = settings
+            current = self.results.settings_version == self.settings_version
+            if not current or self.jobs["evaluate"].running:
+                # A full run is due or under way with the old runs: let it start over.
+                self.settings_version += 1
+                return
+        owned, assumed = self.catalog(), self.catalog(assume_owned=True)
+        if owned is None or assumed is None:
+            return
+        entry = next((e for e in owned.entries() if e.info.item.type_id == type_id), None)
+        row = None if entry is None else _evaluate_row(entry, owned, assumed)
+        with self.lock:
+            if self.results.settings_version != self.settings_version:
+                return  # settings changed meanwhile; a full run will redo the table
+            rows = [r for r in self.results.rows if r.type_id != type_id]
+            if row is not None:
+                index = next(
+                    (i for i, r in enumerate(self.results.rows) if r.type_id == type_id),
+                    len(rows),
+                )
+                rows.insert(index, row)
+            self.results = Results(
+                rows,
+                self.results.computed_at,
+                self.results.settings_version,
+                self.results.prices_version,
+            )
+
+    def evaluate_one(self, type_id: int) -> tuple[ItemResult | None, Catalog | None]:
+        owned = self.catalog()
+        if owned is None:
+            return None, None
+        entry = next((e for e in owned.entries() if e.info.item.type_id == type_id), None)
+        catalog = owned if entry is None or entry.obtainable else self.catalog(assume_owned=True)
+        if catalog is None:
+            return None, None
+        runs = self.settings.runs.get(type_id, 1)
+        return catalog.evaluate(type_id, runs, always_pool=True), catalog
+
+    # -- stockpiles and build plans ---------------------------------------------------
+
+    def stock_sites(self) -> list[str]:
+        """Every facility in settings, then stockpiles of sites no longer in settings."""
+        names = [f.name for f in self.settings.facilities]
+        stored = self._stock_store().sites()
+        return names + sorted(s for s in stored if s not in names)
+
+    def stock(self) -> dict[str, dict[int, int]]:
+        return self._stock_store().load_all()
+
+    def save_stock(self, site: str, text: str, *, add: bool) -> ParsedStock:
+        static = self.static
+        if static is None:
+            raise RuntimeError("static data is not loaded")
+        parsed = parse_stock(
+            text,
+            static.find_type,
+            skip=lambda t: static.types[t].item.category_id == BLUEPRINT_CATEGORY,
+        )
+        self._stock_store().save(site, parsed.quantities, add=add)
+        return parsed
+
+    def delete_stock(self, site: str) -> None:
+        self._stock_store().delete(site)
+
+    def projects(self) -> ProjectStore:
+        return ProjectStore(connect(self.db_path))
+
+    def plan(self, project: Project) -> PlannedProject | None:
+        """Plan a project; every non-invented blueprint counts as owned."""
+        catalog = self.catalog(assume_owned=True)
+        if catalog is None:
+            return None
+        stock = self.stock()
+        sites = self.stock_sites() if project.sites is None else project.sites
+        chosen = {s: stock.get(s, {}) for s in sites}
+        return plan_project(
+            catalog,
+            project.items,
+            chosen,
+            build_all=project.build_all or catalog.settings.build_all,
+            confidence=project.confidence / 100,
+            max_job_seconds=catalog.settings.max_job_days * 86400 or None,
+        )
+
+    def row_quantity(self, type_id: int) -> int:
+        """Units the item table shows for an item (its runs x units per run)."""
+        with self.lock:
+            row = next((r for r in self.results.rows if r.type_id == type_id), None)
+        return row.quantity if row is not None and row.quantity > 0 else 1
+
+    # -- periodic SDE check -------------------------------------------------------
+
+    def start_scheduler(self) -> None:
+        """Check for a new SDE release now, then N hours after each check finishes."""
+
+        def loop() -> None:
+            interval = self.config.sde.check_interval_hours * 3600
+            while not self._stop.is_set():
+                self.start_sde_update()
+                while self.jobs["sde"].running and not self._stop.wait(5):
+                    pass
+                if self._stop.wait(interval):
+                    return
+
+        threading.Thread(target=loop, name="sde-scheduler", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+def _evaluate_row(entry: CatalogEntry, owned: Catalog, assumed: Catalog) -> Row | None:
+    catalog = owned if entry.obtainable else assumed
+    type_id = entry.info.item.type_id
+    result = catalog.evaluate(type_id, catalog.settings.runs.get(type_id, 1))
+    return None if result is None else to_row(entry, result, catalog)
+
+
+def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
+    ev = result.evaluation
+    info = entry.info
+    flags = tuple(str(f) for f in result.flags)
+    if ev is None:
+        return Row(
+            info.item.type_id,
+            info.item.name,
+            info.group_name,
+            info.category_name,
+            entry.tech,
+            entry.ship_class,
+            entry.activity.value,
+            entry.obtainable,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            flags or (str(Flag.NO_BLUEPRINT),),
+        )
+    fees = (
+        (ev.sales_tax or Decimal(0)) + (ev.broker_fee or Decimal(0))
+        if ev.sales_tax is not None
+        else None
+    )
+    return Row(
+        type_id=info.item.type_id,
+        name=info.item.name,
+        group=info.group_name,
+        category=info.category_name,
+        tech=entry.tech,
+        ship_class=entry.ship_class,
+        activity=entry.activity.value,
+        obtainable=entry.obtainable,
+        runs=ev.plan.runs,
+        quantity=ev.quantity,
+        seconds=ev.plan.seconds,
+        cost=ev.cost,
+        revenue=ev.revenue,
+        fees=fees,
+        shipping=ev.shipping,
+        profit=ev.profit,
+        roi=ev.roi,
+        isk_per_hour=ev.isk_per_hour,
+        isk_per_m3=ev.isk_per_m3,
+        me=ev.plan.me,
+        te=ev.plan.te,
+        on_market=catalog.prices.sell_volume.get(info.item.type_id),
+        decryptor=result.invention.decryptor.name if result.invention else None,
+        flags=flags,
+        average_price=info.item.type_id in catalog.sell_from_average,
+        excess=ev.excess,
+        custom_runs=catalog.settings.runs.get(info.item.type_id, 1) != 1,
+    )

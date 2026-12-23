@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}The Black Book · Black Omega Security{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="topbar">
+  <a href="/" class="brand" title="What everything really costs">The Black Book <span class="tagline">Black Omega Security</span></a>
+  <nav>
+    <a href="/" class="{{ 'active' if request.url.path == '/' }}">Items</a>
+    <a href="/plan" class="{{ 'active' if request.url.path == '/plan' }}">Plan</a>
+    <a href="/stock" class="{{ 'active' if request.url.path == '/stock' }}">Stock</a>
+    <a href="/settings" class="{{ 'active' if request.url.path == '/settings' }}">Settings</a>
+    <a href="/data" class="{{ 'active' if request.url.path == '/data' }}">Data</a>
+  </nav>
+  <div class="status" id="status">
+    <span title="Static data release">SDE {{ sde_release or "not imported" }}</span>
+    <span class="prices {{ prices_at | staleness }}" title="When prices were fetched (amber after 1 hour, red after 6)">Prices {{ prices_at | age }}</span>
+    <form method="post" action="/refresh-prices" class="inline">
+      <input type="hidden" name="next" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+      <input type="hidden" name="back" value="">
+      <button class="small secondary" {{ 'disabled' if jobs.prices.running }} title="Fetch fresh market prices">Refresh</button>
+    </form>
+    <span id="jobs">
+      {% for name, job in jobs.items() if job.running %}
+        <span class="job">{{ job.message }}{% if job.total %} {{ job.done }}/{{ job.total }}{% endif %}…</span>
+      {% endfor %}
+      {% for name, job in jobs.items() if job.error %}
+        <span class="error" title="{{ job.error }}">{{ name }} failed</span>
+      {% endfor %}
+    </span>
+  </div>
+</header>
+<main>
+{% block body %}{% endblock %}
+</main>
+<script src="/static/app.js?v={{ asset_version }}"></script>
+</body>
+</html>

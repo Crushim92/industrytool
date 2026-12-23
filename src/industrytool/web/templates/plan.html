@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block title %}Plan · The Black Book{% endblock %}
+{% block body %}
+<datalist id="products">{% for n in products %}<option value="{{ n }}">{% endfor %}</datalist>
+
+<section class="panel">
+  <h2>Projects</h2>
+  <div class="toolbar">
+    {% for pid, pname, count in projects %}
+      {% if project and pid == project.project_id %}<strong>{{ pname }}</strong>
+      {% else %}<a href="/plan?project={{ pid }}">{{ pname }}</a>{% endif %}
+      <span class="muted">({{ count }})</span>{{ ' · ' if not loop.last }}
+    {% else %}
+      <span class="muted">No projects yet. Use + on the Items table, or start one here.</span>
+    {% endfor %}
+    <span class="spacer"></span>
+    <form method="post" action="/project/new" class="inline">
+      <input name="name" placeholder="New project name"><button class="secondary">New project</button>
+    </form>
+  </div>
+</section>
+
+{% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+
+{% if project %}
+<form method="post" action="/project/{{ project.project_id }}" class="panel">
+  <h2><input name="name" value="{{ project.name }}" size="30" title="Project name"></h2>
+  <div class="segmented" title="Build or buy the components, reactions and other inputs of this project">
+    <label><input type="radio" name="build_all" value="" {{ 'checked' if not project.build_all }} onchange="this.form.submit()">
+      {{ 'Follow settings (build everything)' if global_build_all else 'Cheapest: build or buy each input' }}</label>
+    <label><input type="radio" name="build_all" value="1" {{ 'checked' if project.build_all }} onchange="this.form.submit()">Build the whole project</label>
+  </div>
+  <table class="compact">
+    <tr><th>Item</th><th class="num">Units</th><th>Decryptor</th><th>Remove</th></tr>
+    {% for i in project.items %}
+      <tr>
+        <td>{{ names.get(i.type_id, 'type %d' % i.type_id) }}<input type="hidden" name="item_type" value="{{ i.type_id }}"></td>
+        <td class="num"><input type="number" name="item_units" value="{{ i.units }}" min="1" style="width:7em"></td>
+        <td>
+          {% if i.type_id in inventable %}
+            {% set profits = decryptor_profits.get(i.type_id, {}) %}
+            <select name="item_decryptor">
+              <option value="best" {{ 'selected' if i.decryptor == 'best' }}>Maximize profit</option>
+              {% for d in decryptors %}
+                {% set value = 'none' if d == 'No decryptor' else d %}
+                {% set profit = profits.get(d) %}
+                <option value="{{ value }}" {{ 'selected' if i.decryptor == value }}>{{ d | replace(' Decryptor', '') }}{% if profit is not none %} · est. profit {{ profit | isk(0) }}{% endif %}</option>
+              {% endfor %}
+            </select>
+          {% else %}
+            <input type="hidden" name="item_decryptor" value="{{ i.decryptor }}"><span class="muted">not invented</span>
+          {% endif %}
+        </td>
+        <td><input type="checkbox" name="remove" value="{{ i.type_id }}"></td>
+      </tr>
+    {% endfor %}
+    <tr>
+      <td><input name="add_item" list="products" placeholder="Add an item by name" size="35"></td>
+      <td class="num"><input type="number" name="add_units" value="1" min="1" style="width:7em"></td>
+      <td colspan="2"></td>
+    </tr>
+  </table>
+  <div class="checks"><span class="label">Use stock at</span>
+    {% for s in sites %}<label><input type="checkbox" name="site" value="{{ s }}" {{ 'checked' if s in chosen }}>{{ s }}</label>{% endfor %}
+  </div>
+  <div class="checks">
+    <label>Invention confidence % <input type="number" name="confidence" value="{{ project.confidence }}" min="0" max="99.9" step="0.1" style="width:6em"
+      title="Plan enough attempts that every copy you need succeeds this often. 0 = plan on the average."></label>
+  </div>
+  <div class="actions">
+    <button>Save and plan</button>
+  </div>
+  <p class="muted">Every T1, component and reaction blueprint counts as owned at your settings' ME/TE.
+    T2 and T3 blueprints are invented; a whole copy's invention is charged even if not all its runs are used.
+    Estimated profits in the decryptor list are for that item alone, before stock.
+    The units you plan are never taken from stock.</p>
+</form>
+<form method="post" action="/project/{{ project.project_id }}/delete" class="inline" onsubmit="return confirm('Delete project {{ project.name }}?')">
+  <button class="small secondary">Delete this project</button>
+</form>
+{% endif %}
+
+{% if planned %}
+{% set p = planned.plan %}
+<section class="panel">
+  <h2>Result</h2>
+  {% if planned.notes %}<ul class="flags">{% for n in planned.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  {% if p.missing_prices %}<div class="notice error">{{ p.missing_prices | length }} items to buy have no price; the costs below leave them out.</div>{% endif %}
+  <dl>
+    <dt>ISK to spend</dt><dd>{{ p.cash_cost | isk(0) }} <span class="muted">(purchases {{ p.purchase_cost | isk(0) }} + job fees {{ p.job_fees | isk(0) }})</span></dd>
+    <dt>Stock used</dt><dd>{{ p.stock_value | isk(0) }} <span class="muted">at current prices</span></dd>
+    {% if planned.revenue is not none %}
+      <dt>Revenue</dt><dd>{{ planned.revenue | isk(0) }}</dd>
+      <dt>Sales tax, broker, shipping</dt><dd>{{ planned.fees | isk(0) }}</dd>
+      {% if planned.shipping_in %}<dt>Shipping purchases in</dt><dd>{{ planned.shipping_in | isk(0) }}</dd>{% endif %}
+      <dt>Profit on ISK spent</dt><dd class="{{ 'pos' if planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>
+      <dt>Profit counting stock</dt><dd class="{{ 'pos' if planned.profit > 0 else 'neg' }}">{{ planned.profit | isk(0) }}</dd>
+    {% else %}
+      <dt>Revenue</dt><dd class="muted">some items have no sell price</dd>
+    {% endif %}
+  </dl>
+  <table class="compact">
+    <tr><th>Item</th><th class="num">Units</th><th>Decryptor</th><th class="num">Sell price</th><th class="num">Revenue</th><th class="num">Tax + fees</th></tr>
+    {% for s in planned.sales %}
+      <tr><td>{{ s.item.name }}</td><td class="num">{{ '{:,}'.format(s.units) }}</td><td>{{ s.decryptor.name if s.decryptor else '' }}</td>
+        <td class="num">{% if s.average_price %}<span class="tag avg" title="No sell orders at the hub: CCP's average traded price">avg</span> {% endif %}{{ s.unit_sell_price | isk }}</td><td class="num">{{ s.revenue | isk(0) }}</td><td class="num">{{ s.fees | isk(0) }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">Costs are for the project as a whole: shared jobs and stock can't be split between items exactly.</p>
+</section>
+
+{% if p.inventions %}
+<section class="panel">
+  <h2>Invention</h2>
+  <table class="compact">
+    <tr><th>Copies of</th><th>Site</th><th class="num">Copies</th><th class="num">Runs each</th><th class="num">Unused runs</th><th class="num">Chance</th>
+      <th class="num">Expected attempts</th><th class="num">Planned attempts</th><th>Decryptor</th><th class="num">ME/TE</th><th class="num">Fees</th><th class="num">Time</th></tr>
+    {% for i in p.inventions %}
+      <tr><td>{{ i.item.name }}</td><td>{{ i.site }}</td><td class="num">{{ i.copies }}</td><td class="num">{{ i.runs_per_copy }}</td>
+        <td class="num">{{ i.unused_runs or '' }}</td>
+        <td class="num">{{ i.chance | pct }}</td><td class="num">{{ '%.1f' % i.expected_attempts }}</td><td class="num"><strong>{{ i.attempts }}</strong></td>
+        <td>{{ i.decryptor }}</td><td class="num">{{ i.me }}/{{ i.te }}</td><td class="num">{{ i.job_cost | isk(0) }}</td><td class="num">{{ i.seconds | duration }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">Planned attempts give all copies with {{ project.confidence }}% confidence. Datacores and decryptors for them are on the buy list (after stock).</p>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Build order</h2>
+  <table class="compact">
+    <tr><th>#</th><th>Item</th><th>Activity</th><th>Site</th><th class="num">Needed</th><th class="num">From stock</th>
+      <th class="num">Runs</th><th class="num">Jobs</th><th class="num">Made</th><th class="num">ME/TE</th><th class="num">Fees</th><th class="num">Longest job</th></tr>
+    {% for s in p.steps %}
+      <tr class="{{ 'tree buy' if not s.runs }}">
+        <td class="num">{{ loop.index }}</td><td>{{ s.item.name }}</td><td>{{ s.activity }}</td><td>{{ s.site }}</td>
+        <td class="num">{{ '{:,}'.format(s.needed) }}</td><td class="num">{{ '{:,}'.format(s.from_stock) if s.from_stock }}</td>
+        {% if s.runs %}
+          <td class="num">{{ '{:,}'.format(s.runs) }}</td>
+          <td class="num" title="{{ s.runs_per_job | join(', ') }} runs">{{ s.runs_per_job | length }}</td>
+          <td class="num">{{ '{:,}'.format(s.built) }}</td>
+          <td class="num">{{ s.me }}/{{ s.te }}</td><td class="num">{{ s.job_cost | isk(0) }}</td><td class="num">{{ s.longest_job | duration }}</td>
+        {% else %}
+          <td colspan="6" class="muted">all from stock</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if p.hauls %}
+<section class="panel">
+  <h2>Hauling</h2>
+  <table class="compact">
+    <tr><th>From</th><th>To</th><th>Item</th><th class="num">Quantity</th><th class="num">m³</th><th>Why</th></tr>
+    {% for h in p.hauls %}
+      <tr><td>{{ h.source }}</td><td>{{ h.destination }}</td><td>{{ h.item.name }}</td><td class="num">{{ '{:,}'.format(h.quantity) }}</td>
+        <td class="num">{{ h.volume | isk(1) }}</td><td>{{ 'stock held there' if h.reason == 'stock' else 'built there' }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>To buy</h2>
+  {% if combined %}
+    <h3>Everything, one list: {{ p.purchase_cost | isk(0) }} ISK, {{ p.purchases | sum(attribute='volume') | isk(1) }} m³</h3>
+    <textarea rows="{{ [combined | length, 15] | min }}" class="multibuy" readonly onclick="this.select()">{% for name, qty, cost in combined %}{{ name }} {{ qty }}
+{% endfor %}</textarea>
+    <p class="muted">Click the box to select it all, copy, and paste into the in-game Multibuy window.
+      The lists per site below show where each item is used.</p>
+    {% for site, text in multibuy.items() %}
+      {% set lines = p.purchases | selectattr('site', 'equalto', site) | list %}
+      <details>
+        <summary>Used at {{ site }}: {{ lines | length }} items, {{ lines | selectattr('value') | sum(attribute='value') | isk(0) }} ISK, {{ lines | sum(attribute='volume') | isk(1) }} m³</summary>
+        <textarea rows="{{ [lines | length, 12] | min }}" class="multibuy" readonly onclick="this.select()">{{ text }}</textarea>
+        <table class="compact">
+          <tr><th>Item</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Cost</th></tr>
+          {% for x in lines %}<tr><td>{{ x.item.name }}</td><td class="num">{{ '{:,}'.format(x.quantity) }}</td>
+            <td class="num">{{ x.unit_price | isk }}</td><td class="num">{{ x.value | isk(0) if x.value is not none else 'no price' }}</td></tr>{% endfor %}
+        </table>
+      </details>
+    {% endfor %}
+  {% else %}
+    <p class="muted">Nothing: your stock covers it all.</p>
+  {% endif %}
+</section>
+
+{% if p.stock_used %}
+<section class="panel">
+  <h2>Stock used</h2>
+  <table class="compact">
+    <tr><th>Site</th><th>Item</th><th class="num">Quantity</th><th class="num">Value</th></tr>
+    {% for x in p.stock_used %}<tr><td>{{ x.site }}</td><td>{{ x.item.name }}</td><td class="num">{{ '{:,}'.format(x.quantity) }}</td><td class="num">{{ x.value | isk(0) }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}
+
+{% set copy_leftovers = p.inventions | selectattr('unused_runs') | list %}
+{% if p.leftovers or copy_leftovers %}
+<section class="panel">
+  <h2>Left over</h2>
+  <p class="muted">Made beyond what the project needs, because jobs come in whole runs, and copy runs not used.</p>
+  <table class="compact">
+    <tr><th>Site</th><th>Item</th><th class="num">Quantity</th><th class="num">Value</th></tr>
+    {% for x in p.leftovers %}<tr><td>{{ x.site }}</td><td>{{ x.item.name }}</td><td class="num">{{ '{:,}'.format(x.quantity) }}</td><td class="num">{% if x.value is not none %}{{ x.value | isk(0) }}{% else %}<span class="muted">no price</span>{% endif %}</td></tr>{% endfor %}
+    {% for i in copy_leftovers %}<tr><td>{{ i.site }}</td><td>{{ i.item.name }} blueprint copy (ME {{ i.me }} / TE {{ i.te }})</td><td class="num">{{ i.unused_runs }} runs</td><td></td></tr>{% endfor %}
+    {% if p.leftovers %}<tr class="total"><td colspan="3">Total, at today's buy prices</td><td class="num">{{ p.leftover_value | isk(0) }}</td></tr>{% endif %}
+  </table>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

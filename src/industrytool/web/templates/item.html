@@ -1,0 +1,141 @@
+{% macro choice(type_id, built) %}
+  <form method="post" action="/item/{{ type_id }}/toggle" class="inline">
+    <input type="hidden" name="what" value="{{ 'force_buy' if built else 'force_build' }}">
+    <button class="small" title="Always {{ 'buy' if built else 'build' }} this, in every item and plan">{{ 'always buy' if built else 'always build' }}</button>
+  </form>
+  {% if type_id in force_buy or type_id in force_build %}
+  <form method="post" action="/item/{{ type_id }}/toggle" class="inline">
+    <input type="hidden" name="what" value="{{ 'force_buy' if type_id in force_buy else 'force_build' }}">
+    <button class="small secondary" title="Let the tool decide">auto</button>
+  </form>
+  {% endif %}
+{% endmacro %}
+
+<div class="detail">
+{% if ev %}
+  {% set plan = ev.plan %}
+  <div class="detail-grid">
+    <section>
+      <h3>Job</h3>
+      <dl>
+        <dt>Blueprint</dt><dd>{{ plan.blueprint_description }}{% if plan.activity.value != 'reaction' %}, ME {{ plan.me }} / TE {{ plan.te }}{% endif %}</dd>
+        <dt>Facility</dt><dd>{{ plan.facility }}</dd>
+        <dt>Runs</dt><dd>{{ plan.runs }} → {{ '{:,}'.format(ev.quantity) }} units</dd>
+        <dt>Job time</dt><dd>{{ plan.seconds | duration }} {% if ev.pooled %}(all jobs one after another {{ ev.pooled.plan.steps | sum(attribute='seconds') | duration }}){% endif %}</dd>
+        <dt>Job cost</dt><dd>{{ plan.job.total | isk }}
+          <span class="muted">= EIV {{ plan.job.eiv | isk(0) }} × index, {{ plan.job.system_cost | isk }} + tax {{ plan.job.facility_tax | isk }} + SCC {{ plan.job.scc_surcharge | isk }}{% if plan.job.alpha_tax %} + alpha {{ plan.job.alpha_tax | isk }}{% endif %}</span></dd>
+        {% if plan.blueprint_cost %}<dt>Blueprint cost</dt><dd>{{ plan.blueprint_cost | isk }} <span class="muted">(invention, per {{ plan.runs }} run(s))</span></dd>{% endif %}
+      </dl>
+    </section>
+    <section>
+      <h3>Result</h3>
+      <dl>
+        <dt>Cost</dt><dd>{{ ev.cost | isk }}</dd>
+        <dt>Revenue</dt><dd>{{ ev.revenue | isk }} <span class="muted">({{ ev.unit_sell_price | isk }} each)</span></dd>
+        <dt>Sales tax</dt><dd>{{ ev.sales_tax | isk }}</dd>
+        <dt>Broker fee</dt><dd>{{ ev.broker_fee | isk }}</dd>
+        {% if ev.shipping %}<dt>Shipping</dt><dd>{{ ev.shipping | isk }}</dd>{% endif %}
+        <dt>Profit</dt><dd class="{{ 'pos' if ev.profit and ev.profit > 0 else 'neg' }}">{{ ev.profit | isk }} ({{ ev.roi | pct }})</dd>
+        <dt>ISK/hour</dt><dd>{{ ev.isk_per_hour | isk }}</dd>
+      </dl>
+      {% if result.flags %}<ul class="flags">{% for f in result.flags %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+    </section>
+    <section>
+      <h3>Market</h3>
+      <dl>
+        <dt>Sells at (output price)</dt><dd>{{ market.sell_price | isk }}{% if market.sell_average %} <span class="tag avg">CCP average: no orders at the hub</span>{% endif %}</dd>
+        <dt>Bought at (input price)</dt><dd>{{ market.buy_price | isk }}</dd>
+        <dt>CCP average</dt><dd>{{ market.average | isk }}</dd>
+        <dt>CCP adjusted</dt><dd>{{ market.adjusted | isk }}</dd>
+        <dt>On sale at hub</dt><dd>{{ '{:,}'.format(market.on_market) if market.on_market is not none else 'none' }}</dd>
+      </dl>
+    </section>
+    <section>
+      <h3>This item</h3>
+      <form method="post" action="/project/add" class="inline">
+        <input type="hidden" name="type_id" value="{{ result.info.item.type_id }}">
+        <button class="secondary">Add to plan</button>
+        <button class="secondary" name="go" value="1">Add and open plan</button>
+      </form>
+      <form method="post" action="/item/{{ result.info.item.type_id }}/settings" class="stack">
+        <label>Runs <input type="number" name="runs" min="1" value="{{ runs }}"></label>
+        {% if not result.invention and plan.activity.value != 'reaction' %}
+        <label>ME <input type="number" name="me" min="0" max="10" value="{{ override.me if override else plan.me }}"></label>
+        <label>TE <input type="number" name="te" min="0" max="20" step="2" value="{{ override.te if override else plan.te }}"></label>
+        {% endif %}
+        <button>Save</button>
+      </form>
+      <form method="post" action="/item/{{ result.info.item.type_id }}/toggle" class="inline">
+        <input type="hidden" name="what" value="favorite"><button class="secondary">{{ 'Unfavorite' if favorite else 'Favorite' }}</button>
+      </form>
+      <form method="post" action="/item/{{ result.info.item.type_id }}/toggle" class="inline">
+        <input type="hidden" name="what" value="blacklist"><button class="secondary">{{ 'Unhide' if blacklisted else 'Hide (blacklist)' }}</button>
+      </form>
+    </section>
+  </div>
+
+  {% if result.invention %}
+    {% set inv = result.invention %}
+    <h3>Invention</h3>
+    <p>{{ inv.decryptor.name }}: chance {{ inv.chance | pct }}, {{ inv.runs_per_success }} runs per success, ME {{ inv.me }} / TE {{ inv.te }}.
+      Per attempt: datacores {{ inv.datacore_cost | isk }}{% if inv.decryptor_cost %}, decryptor {{ inv.decryptor_cost | isk }}{% endif %}{% if inv.relic_cost %}, relic {{ inv.relic_cost | isk }}{% endif %}{% if inv.copy_job %}, copy job {{ inv.copy_job.total | isk }}{% endif %}, invention job {{ inv.invention_job.total | isk }}.
+      Expected cost per run: {{ inv.cost_per_run | isk }}.</p>
+    {% if result.alternatives %}
+    <table class="compact">
+      <tr><th>Decryptor</th><th class="num">Profit</th></tr>
+      {% for d, p in result.alternatives | sort(attribute='1', reverse=True) if p is not none %}
+        <tr class="{{ 'best' if d.name == inv.decryptor.name }}"><td>{{ d.name }}</td><td class="num">{{ p | isk }}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  {% endif %}
+
+  {% set pooled = ev.pooled %}
+  {% if pooled %}
+  {% set p = pooled.plan %}
+  <h3>Jobs <span class="muted">(each input planned once for the whole build, deepest first)</span></h3>
+  <table class="compact">
+    <tr><th>Item</th><th>Activity</th><th class="num">Needed</th><th class="num">Runs</th><th>Jobs</th><th class="num">Made</th><th class="num">Surplus</th><th class="num">Job cost</th><th class="num">Time</th><th></th></tr>
+    {% for s in p.steps %}
+      <tr>
+        <td>{{ s.item.name }}</td><td>{{ s.activity }}</td>
+        <td class="num">{{ '{:,}'.format(s.needed) }}</td>
+        <td class="num">{{ '{:,}'.format(s.runs) }}</td>
+        <td class="muted">{% if s.runs_per_job | length > 1 %}{{ s.runs_per_job | length }} × ({{ s.runs_per_job | join(', ') }}){% else %}1{% endif %}</td>
+        <td class="num">{{ '{:,}'.format(s.built) }}</td>
+        <td class="num">{{ '{:,}'.format(s.built - s.needed) if s.built > s.needed }}</td>
+        <td class="num">{{ s.job_cost | isk }}</td>
+        <td class="num">{{ s.seconds | duration }}</td>
+        <td>{% if s.item.type_id != result.info.item.type_id %}{{ choice(s.item.type_id, true) }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+  </table>
+
+  <h3>Materials to buy</h3>
+  <table class="compact">
+    <tr><th>Item</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Cost</th><th class="num">m³</th><th></th></tr>
+    {% for l in p.purchases | sort(attribute='item.name') %}
+      <tr>
+        <td>{{ l.item.name }}{% if l.unit_price is none %} <span class="flag" title="no buy price">!</span>{% endif %}</td>
+        <td class="num">{{ '{:,}'.format(l.quantity) }}</td>
+        <td class="num">{{ l.unit_price | isk }}</td>
+        <td class="num">{{ l.value | isk }}</td>
+        <td class="num">{{ '{:,.1f}'.format(l.volume) }}</td>
+        <td>{% if l.item.type_id in buildable %}{{ choice(l.item.type_id, false) }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+  </table>
+
+  <dl class="totals">
+    <dt>Materials</dt><dd>{{ pooled.purchase_cost | isk }}</dd>
+    <dt>Job fees</dt><dd>{{ pooled.job_fees | isk }}</dd>
+    {% if pooled.blueprint_cost %}<dt>Invention (expected, per run)</dt><dd>{{ pooled.blueprint_cost | isk }}</dd>{% endif %}
+    <dt>Cost</dt><dd><strong>{{ pooled.cost | isk }}</strong></dd>
+    {% if pooled.leftover_value %}<dt>Surplus (included above)</dt><dd>{{ pooled.leftover_value | isk }}
+      <span class="muted">at buy prices: partial runs, kept for later builds</span></dd>{% endif %}
+  </dl>
+  {% endif %}
+{% else %}
+  <p class="muted">Cannot be built: {{ result.flags | join(', ') }}</p>
+{% endif %}
+</div>

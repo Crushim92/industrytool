@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Stock · The Black Book{% endblock %}
+{% block body %}
+{% if report %}
+  <div class="notice ok">Saved {{ report.quantities | length }} items to {{ selected }}.</div>
+  {% if report.unknown %}
+    <div class="notice error">Not recognised ({{ report.unknown | length }} lines):
+      <ul>{% for line in report.unknown[:50] %}<li><code>{{ line }}</code></li>{% endfor %}</ul>
+      {% if report.unknown | length > 50 %}<p>…and {{ report.unknown | length - 50 }} more.</p>{% endif %}
+    </div>
+  {% endif %}
+  {% if report.skipped %}
+    <div class="notice">Blueprints are not counted as stock: {{ report.skipped | join(', ') }}</div>
+  {% endif %}
+{% endif %}
+
+<section class="panel">
+  <h2>Stockpiles</h2>
+  <p class="muted">One stockpile per build site (the facilities in Settings). A build plan uses
+    stock at the site where each item is needed first, then stock at other sites (as a haul).</p>
+  <table class="compact">
+    <tr><th>Site</th><th class="num">Items</th><th class="num">Value</th><th></th></tr>
+    {% for name, count, value, stored in summary %}
+      <tr>
+        <td>{% if name == selected %}<strong>{{ name }}</strong>{% else %}<a href="/stock?site={{ name | urlencode }}">{{ name }}</a>{% endif %}</td>
+        <td class="num">{{ count }}</td>
+        <td class="num">{{ value | isk(0) }}</td>
+        <td>{% if stored %}
+          <form method="post" action="/stock/delete" class="inline" onsubmit="return confirm('Delete the stockpile at {{ name }}?')">
+            <input type="hidden" name="site" value="{{ name }}"><button class="small secondary">Delete</button>
+          </form>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">No facilities yet: add them in Settings.</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% if selected %}
+<section class="panel">
+  <h2>{{ selected }}</h2>
+  <form method="post" action="/stock">
+    <input type="hidden" name="site" value="{{ selected }}">
+    <p class="muted">In the game, open the hangar in list view, select all (Ctrl+A), copy (Ctrl+C)
+      and paste here. Lines like <code>Tritanium 1000</code> or <code>1000 x Tritanium</code> work too.</p>
+    <textarea name="text" rows="10" class="multibuy" placeholder="Paste your hangar here"></textarea>
+    <div class="actions">
+      <button name="mode" value="replace">Replace stock at {{ selected }}</button>
+      <button name="mode" value="add" class="secondary">Add to stock at {{ selected }}</button>
+    </div>
+  </form>
+  {% if rows %}
+    <p class="muted">Last changed {{ updated | age }}. Values at current input prices.</p>
+    <table class="compact">
+      <tr><th>Item</th><th>Group</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Value</th></tr>
+      {% for name, group, qty, price, value in rows %}
+        <tr><td>{{ name }}</td><td>{{ group }}</td><td class="num">{{ '{:,}'.format(qty) }}</td>
+          <td class="num">{{ price | isk }}</td><td class="num">{{ value | isk(0) }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">Nothing in stock here yet.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

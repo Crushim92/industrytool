@@ -1,0 +1,129 @@
+"""User build settings: facilities, skills, blueprints, market and fees.
+
+Things in the game are referred to by name (structure, rig, system, skill) so
+settings stay readable; names are resolved against the SDE when used.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from industrytool.engine.types import Activity
+
+
+class ShipClass(StrEnum):
+    STANDARD = "standard"
+    CAPITAL = "capital"
+    SUPERCAPITAL = "supercapital"
+
+
+class PriceSide(StrEnum):
+    SELL = "sell"  # lowest sell order
+    BUY = "buy"  # highest buy order
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FacilitySettings(_Model):
+    name: str
+    structure: str | None = None  # structure type name; None = NPC station
+    rigs: list[str] = Field(default_factory=list)
+    system: str
+    # Facility tax as a fraction (0.01 = 1%). None = NPC station rate.
+    tax: Decimal | None = None
+    activities: list[Activity]
+    ship_classes: list[ShipClass] = Field(default_factory=lambda: [ShipClass.STANDARD])
+
+
+class SkillSettings(_Model):
+    default_level: int = Field(default=5, ge=0, le=5)
+    levels: dict[str, int] = Field(default_factory=dict)  # skill name -> level
+    # e.g. {"manufacturing": "0.96"} for a 4% manufacturing time implant
+    implant_time_multipliers: dict[Activity, Decimal] = Field(default_factory=dict)
+
+
+class BlueprintOverride(_Model):
+    me: int = Field(ge=0, le=10)
+    te: int = Field(ge=0, le=20)
+
+
+class MarketSettingsModel(_Model):
+    region_id: int = 10000002  # The Forge
+    station_id: int | None = 60003760  # Jita IV - Moon 4 - Caldari Navy Assembly Plant
+    input_price: PriceSide = PriceSide.SELL
+    output_price: PriceSide = PriceSide.SELL
+    # Ignored: derived from output_price (selling into buy orders pays no broker
+    # fee). Kept so older settings files still load.
+    sell_with_order: bool = True
+    accounting_level: int = Field(default=5, ge=0, le=5)
+    broker_relations_level: int = Field(default=5, ge=0, le=5)
+    faction_standing: Decimal = Decimal(0)
+    corp_standing: Decimal = Decimal(0)
+    shipping_per_m3: Decimal = Decimal(0)
+    shipping_collateral_rate: Decimal = Decimal(0)
+    shipping_in_per_m3: Decimal = Decimal(0)  # bought materials to the build site
+    custom_prices: dict[int, Decimal] = Field(default_factory=dict)
+    use_custom_prices: bool = True
+
+
+class InventionSettings(_Model):
+    decryptor: str = "optimal"  # "optimal", "none", or a decryptor name
+    relic: str = "Intact"  # Intact, Malfunctioning or Wrecked
+
+
+class Settings(_Model):
+    facilities: list[FacilitySettings] = Field(
+        default_factory=lambda: [
+            FacilitySettings(
+                name="Jita NPC station",
+                system="Jita",
+                # NPC stations cannot run reactions; add a refinery for those.
+                activities=[a for a in Activity if a != Activity.REACTION],
+                ship_classes=[ShipClass.STANDARD],
+            )
+        ]
+    )
+    skills: SkillSettings = SkillSettings()
+    market: MarketSettingsModel = MarketSettingsModel()
+    invention: InventionSettings = InventionSettings()
+    default_me: int = Field(default=10, ge=0, le=10)
+    default_te: int = Field(default=20, ge=0, le=20)
+    blueprints: dict[int, BlueprintOverride] = Field(default_factory=dict)
+    # Blueprints not sold by NPCs that you have anyway (faction, LP store, ...).
+    owned_blueprints: list[int] = Field(default_factory=list)
+    build_components: bool = True  # build an input when cheaper than buying it
+    build_all: bool = False  # build every input that can be built, even when dearer
+    force_buy: list[int] = Field(default_factory=list)
+    force_build: list[int] = Field(default_factory=list)
+    alpha_clone: bool = False
+    # Longest job the planner schedules; longer ones are split. 0 = no limit.
+    max_job_days: Decimal = Field(default=Decimal(30), ge=0)
+    runs: dict[int, int] = Field(default_factory=dict)  # product type -> runs to cost
+    favorites: list[int] = Field(default_factory=list)
+    blacklist: list[int] = Field(default_factory=list)
+
+
+INPUT_MODES = {
+    "cheapest": "Cheapest: build or buy each input",
+    "build": "Build everything",
+    "buy": "Buy all inputs",
+}
+
+
+def input_mode(settings: Settings) -> str:
+    """The build-or-buy choice as one of INPUT_MODES' keys."""
+    if settings.build_all:
+        return "build"
+    return "cheapest" if settings.build_components else "buy"
+
+
+def set_input_mode(settings: Settings, mode: str) -> None:
+    if mode not in INPUT_MODES:
+        raise ValueError(f"unknown input mode {mode!r}")
+    settings.build_all = mode == "build"
+    settings.build_components = mode != "buy"

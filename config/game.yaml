@@ -1,0 +1,100 @@
+# Game constants that are NOT in the SDE. Committed: these are facts about EVE, not
+# personal settings. Every value names its source and when it was checked.
+# Bonuses that ARE in the SDE (structure and rig bonuses, rig security multipliers,
+# skill bonuses per level, decryptor modifiers, invention base chances) are read
+# from it instead; see FORMULAS.md.
+
+job_cost:
+  # Job cost = EIV x (SCI x structure/rig cost bonus + facility tax + SCC surcharge
+  #            + alpha clone tax). Source: EVE University wiki "Manufacturing",
+  #            checked 2026-12-16 (cites the 2024-02-01.1 patch: SCC 1.5% -> 4%).
+  scc_surcharge: "0.04"
+  alpha_clone_tax: "0.0025"   # only applied when a profile is marked as alpha
+  npc_facility_tax: "0.0025"  # NPC stations; structures set their own
+  # Cost index used for a system that ESI's /industry/systems doesn't list.
+  # Source: EveGuru decompile notes (EVEGURU_FINDINGS.md, "Default cost index").
+  default_cost_index: "0.0014"
+  # Invention and copying are charged on this share of the product's EIV.
+  # Source: Qoi "Formulas for EVE Industry" v2.2 (2016) and CCP dev blog
+  # "EVE Industry - All you want to know" (2014). Still used by community tools.
+  invention_eiv_fraction: "0.02"
+  copying_eiv_fraction: "0.02"
+
+invention:
+  # chance = base x (1 + encryption/40 + (datacore1 + datacore2)/30) x decryptor.
+  # Source: EVE University wiki "Invention" (2026-10-09) and Qoi v2.2.
+  encryption_divisor: 40
+  datacore_divisor: 30
+  # Output copy without decryptor. Source: EVE University wiki "Invention".
+  base_me: 2
+  base_te: 4
+  # Decryptors in use today. The SDE still publishes old racial decryptor types
+  # (e.g. "Occult Process") that no blueprint accepts any more.
+  decryptor_group: "Generic Decryptor"
+
+market:
+  # Sales tax = base x (1 - per_level x Accounting). Source: EVE University wiki
+  # "Tax" (2026-11-08); base raised 4% -> 7.5% in release 2025-03-12.1.
+  sales_tax_base: "0.075"
+  sales_tax_reduction_per_accounting_level: "0.11"
+  # NPC broker fee = 3% - 0.3% x Broker Relations - 0.03% x faction standing
+  #                  - 0.02% x corp standing. Source: EVE University wiki "Tax".
+  broker_fee_base: "0.03"
+  broker_fee_reduction_per_level: "0.003"
+  broker_fee_reduction_per_faction_standing: "0.0003"
+  broker_fee_reduction_per_corp_standing: "0.0002"
+  # Upwell market: 0.5% + owner's fee; skills do not apply. Source: wiki "Tax".
+  upwell_broker_fee_base: "0.005"
+
+security:
+  # Which rig multiplier (hiSec/lowSec/nullSecModifier in the SDE) applies.
+  # Rounded security >= 0.5 is high sec; above 0.0 is low sec, even 0.0x
+  # systems that show as 0.0 (confirmed by user); else null sec (wormholes and
+  # Pochven included).
+  highsec_min: "0.45"
+  lowsec_min: "0.0"   # strictly greater than this
+
+skills:
+  # Which activities each skill time attribute (an SDE dogma attribute on the
+  # skill, value in % per level) applies to. The per-level values come from the
+  # SDE; this mapping does not. Source: EVE University "Manufacturing",
+  # "Research", "Reactions" (2026), Qoi v2.2. Verify: whether Advanced Industry
+  # also speeds reactions (assumed no).
+  time_effects:
+    manufacturingTimeBonus: {activities: [manufacturing]}                    # Industry
+    advancedIndustrySkillIndustryJobTimeBonus:                                # Advanced Industry
+      activities: [manufacturing, research_material, research_time, copying, invention]
+    reactionTimeBonus: {activities: [reaction]}                               # Reactions
+    manufactureTimePerLevel: {activities: [manufacturing], only_if_required: true}  # T2 science/construction
+    copySpeedBonus: {activities: [copying]}                                   # Science
+    mineralNeedResearchBonus: {activities: [research_material]}               # Metallurgy
+    blueprintmanufactureTimeBonus: {activities: [research_time]}              # Research
+  # The required invention skill whose name ends with this is the encryption skill.
+  encryption_skill_suffix: "Encryption Methods"
+
+ship_classes:
+  # Which structures may build which hulls is a service-module rule, not SDE data.
+  # Source: EVE University "Manufacturing", section Capital ship construction
+  # (read 2026-12-16):
+  # - carriers, dreadnoughts, FAX and the Rorqual cannot enter high sec, so they
+  #   cannot be built there; freighters (and jump freighters) can be built in any
+  #   manufacturing facility; capital components have no location restriction.
+  # - in a player structure capitals need a Standup Capital Shipyard, which fits
+  #   only Large/XL structures (Azbel, Sotiyo, Fortizar, Keepstar) in low/null.
+  # - supercapitals need a Sotiyo with a Standup Supercapital Shipyard, online
+  #   only where the owner holds sovereignty with Supercapital Construction
+  #   Facilities. Sovereignty can't be checked here; null sec is required.
+  # Structures are matched on the last word of their name, so faction variants
+  # such as "'Moreau' Fortizar" count.
+  capital_groups: [Dreadnought, Lancer Dreadnought, Carrier, Command Carrier,
+                   Force Auxiliary, Capital Industrial Ship, Freighter, Jump Freighter]
+  supercapital_groups: [Titan, Supercarrier]
+  highsec_capital_groups: [Freighter, Jump Freighter]
+  capital_structures: [Azbel, Sotiyo, Fortizar, Keepstar]
+  supercapital_structures: [Sotiyo]
+
+facility_rules:
+  # Reactions need a refinery (Athanor/Tatara) with a reactor service, in systems
+  # of security 0.4 or lower. Source: EVE University "Reactions" (2026-11-25).
+  reactions_need_structure: true
+  reactions_allowed_in_highsec: false

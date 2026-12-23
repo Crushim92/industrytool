@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block body %}
+{% if not sde_release %}
+  <div class="notice">No static data yet. <a href="/data">Import the SDE</a> first.</div>
+{% elif not prices_at %}
+  <div class="notice">No prices yet.
+    <form method="post" action="/refresh-prices" class="inline"><button>Fetch prices</button></form>
+    (the first fetch of all orders takes a few minutes)</div>
+{% endif %}
+{% if params.get('added') %}
+  <div class="notice ok">Added {{ params.get('added') }} item{{ 's' if params.get('added') != '1' }} to
+    <a href="/plan">{{ params.get('project') }}</a>.</div>
+{% endif %}
+
+{% macro pick(name, label, options) %}
+  {% set chosen = params.getlist(name) %}
+  <details class="dropdown">
+    <summary>{{ label }}: <b>{% if not chosen %}all{% elif chosen | length <= 2 %}{{ chosen | join(', ') }}{% else %}{{ chosen | length }} selected{% endif %}</b></summary>
+    <div class="dropdown-menu">
+      {% for o in options %}
+        <label><input type="checkbox" name="{{ name }}" value="{{ o }}" {{ 'checked' if o in chosen }}>{{ o }}</label>
+      {% endfor %}
+    </div>
+  </details>
+{% endmacro %}
+<form method="get" action="/" id="filters" class="filters">
+  <div class="filter-row">
+    <input type="search" name="q" value="{{ params.get('q', '') }}" placeholder="search name or group" autofocus>
+    <label title="Hide items with fewer units than this for sale at the hub. One lone order is rarely a real market. Favorites are always shown.">Min. on market
+      <input type="number" name="min_market" min="0" value="{{ min_market }}" class="tiny"></label>
+    {{ pick('cat', 'Category', categories) }}
+    {{ pick('tech', 'Tech', techs) }}
+    {{ pick('size', 'Hull', sizes) }}
+    <label><input type="checkbox" name="unowned" value="1" {{ 'checked' if params.get('unowned') }}> Not owned</label>
+    <label><input type="checkbox" name="flagged" value="1" {{ 'checked' if params.get('flagged') }}> Flagged</label>
+    <label><input type="checkbox" name="favorites" value="1" {{ 'checked' if params.get('favorites') }}> Favorites only</label>
+    <label>Decryptor
+    {% set current = settings.invention.decryptor %}
+    <select name="decryptor" form="decryptor-form" onchange="this.form.submit()" title="Used to cost every invented item in the table">
+      <option value="optimal" {{ 'selected' if current == 'optimal' }}>Maximize profit</option>
+      <option value="none" {{ 'selected' if current == 'none' }}>No decryptor</option>
+      {% for d in decryptors %}
+        <option value="{{ d }}" {{ 'selected' if current == d }}>{{ d | replace(' Decryptor', '') }}</option>
+      {% endfor %}
+    </select></label>
+    <label>Inputs
+    <select name="mode" form="input-mode-form" onchange="this.form.submit()" title="Build or buy components and other inputs. Always buy / Always build still win.">
+      {% for value, label in input_modes.items() %}
+        <option value="{{ value }}" {{ 'selected' if current_mode == value }}>{{ label | replace('Cheapest: build or buy each input', 'Cheapest') }}</option>
+      {% endfor %}
+    </select></label>
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="dir" value="{{ 'desc' if descending else 'asc' }}">
+    <noscript><button type="submit">Apply</button></noscript>
+    <a href="/" class="button">Clear</a>
+    <span class="spacer"></span>
+    <span class="muted">{{ total }} of {{ all_rows }} items{% if thin %} · {{ thin }} hidden with fewer than {{ min_market }} on market{% endif %}</span>
+  </div>
+</form>
+<form method="post" action="/input-mode" id="input-mode-form"><input type="hidden" name="back" value="{{ query }}"></form>
+<form method="post" action="/decryptor" id="decryptor-form"><input type="hidden" name="back" value="{{ query }}"></form>
+
+<div class="toolbar">
+  <form method="post" action="/refresh-prices" class="inline">
+    <input type="hidden" name="back" value="{{ query }}">
+    <button {{ 'disabled' if jobs.prices.running }}>Refresh prices</button>
+  </form>
+  <form method="post" action="/recompute" class="inline">
+    <input type="hidden" name="back" value="{{ query }}">
+    <button {{ 'disabled' if jobs.evaluate.running }}>Recalculate</button>
+  </form>
+  <button type="submit" form="picked" class="secondary">Add checked to plan</button>
+  <span class="muted">Relic: {{ settings.invention.relic }} ·
+    Inputs at {{ settings.market.input_price.value }}, outputs at {{ settings.market.output_price.value }} price</span>
+</div>
+
+<form method="post" action="/project/add" id="picked"><input type="hidden" name="back" value="{{ query }}"></form>
+<table class="items">
+  <thead>
+  <tr>
+    <th></th><th></th>
+    {% macro col(key, label, cls='', tip='') %}
+      <th class="{{ cls }} {{ 'sorted' if sort == key }}"{% if tip %} title="{{ tip }}"{% endif %}><a href="{{ sort_link(key) }}">{{ label }}{% if sort == key %}{{ ' ▼' if descending else ' ▲' }}{% endif %}</a></th>
+    {% endmacro %}
+    {{ col('name', 'Name') }}
+    {{ col('seconds', 'Duration', 'num') }}
+    {{ col('on_market', 'On market', 'num') }}
+    {{ col('runs', 'Runs', 'num') }}
+    {{ col('quantity', 'Qty', 'num') }}
+    {{ col('roi', 'ROI', 'num') }}
+    {{ col('cost', 'Cost', 'num') }}
+    {{ col('excess', 'Excess', 'num', 'Leftovers from whole runs, at buy prices. Already included in Cost.') }}
+    {{ col('shipping', 'Shipping', 'num') }}
+    {{ col('revenue', 'Revenue', 'num') }}
+    {{ col('fees', 'Tax + fees', 'num') }}
+    {{ col('profit', 'Profit', 'num') }}
+    {{ col('isk_per_hour', 'ISK/hour', 'num') }}
+    {{ col('isk_per_m3', 'ISK/m³', 'num') }}
+    {{ col('me', 'ME', 'num') }}
+    {{ col('te', 'TE', 'num') }}
+    {{ col('tech', 'Tech') }}
+    {{ col('group', 'Group') }}
+    {{ col('category', 'Category') }}
+  </tr>
+  </thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="row {{ 'flagged' if r.flags }} {{ 'excessive' if r.mostly_excess }}" data-id="{{ r.type_id }}">
+      <td><input type="checkbox" name="type_id" value="{{ r.type_id }}" form="picked"></td>
+      <td>
+        <form method="post" action="/item/{{ r.type_id }}/toggle" class="inline">
+          <input type="hidden" name="what" value="favorite"><input type="hidden" name="back" value="{{ query }}">
+          <button class="star {{ 'on' if r.type_id in favorites }}" title="Favorite">★</button>
+        </form>
+        <form method="post" action="/project/add" class="inline">
+          <input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="back" value="{{ query }}">
+          <button class="star" title="Add {{ r.quantity }} to the current project">+</button>
+        </form>
+      </td>
+      <td class="name"><button class="expand" data-id="{{ r.type_id }}" title="Show build tree">▸</button>
+        {{ r.name }}
+        {% if r.decryptor and r.decryptor != 'No decryptor' %}<span class="tag" title="Best decryptor">{{ r.decryptor | replace(' Decryptor', '') }}</span>{% endif %}
+        {% if r.average_price %}<span class="tag avg" title="No sell orders at the hub: priced at CCP's average traded price">avg price</span>{% endif %}
+        {% if r.activity == 'reaction' %}<span class="tag">reaction</span>{% endif %}
+        {% for f in r.flags %}<span class="flag" title="{{ f }}">!</span>{% endfor %}
+      </td>
+      <td class="num">{{ r.seconds | duration }}</td>
+      <td class="num">{{ '{:,}'.format(r.on_market) if r.on_market is not none }}</td>
+      <td class="num">{% if r.runs %}
+        <form method="post" action="/item/{{ r.type_id }}/runs" class="inline runs-form">
+          <input type="hidden" name="back" value="{{ query }}">
+          <select name="runs" class="runs {{ 'custom' if r.custom_runs }}" title="Runs to cost this item at{{ ' (set for this item)' if r.custom_runs }}">
+            {% for n in run_choices %}<option value="{{ n }}" {{ 'selected' if n == r.runs }}>{{ n }}</option>{% endfor %}
+            {% if r.runs not in run_choices %}<option value="{{ r.runs }}" selected>{{ '{:,}'.format(r.runs) }}</option>{% endif %}
+            <option value="other">Other…</option>
+          </select>
+          <noscript><button class="small secondary">Set</button></noscript>
+        </form>{% endif %}</td>
+      <td class="num">{{ '{:,}'.format(r.quantity) }}</td>
+      <td class="num {{ 'pos' if r.roi and r.roi > 0 else 'neg' if r.roi is not none }}">{{ r.roi | pct }}</td>
+      <td class="num">{{ r.cost | isk }}</td>
+      <td class="num {{ 'warn' if r.mostly_excess }}"{% if r.mostly_excess %} title="Mostly leftovers from whole runs: try more runs, or the Cheapest inputs mode"{% endif %}>{{ r.excess | isk }}</td>
+      <td class="num">{{ r.shipping | isk }}</td>
+      <td class="num">{{ r.revenue | isk }}</td>
+      <td class="num">{{ r.fees | isk }}</td>
+      <td class="num {{ 'pos' if r.profit and r.profit > 0 else 'neg' if r.profit is not none }}">{{ r.profit | isk }}</td>
+      <td class="num">{{ r.isk_per_hour | isk }}</td>
+      <td class="num">{{ r.isk_per_m3 | isk }}</td>
+      <td class="num">{{ r.me if r.me is not none }}</td>
+      <td class="num">{{ r.te if r.te is not none }}</td>
+      <td>{{ r.tech }}</td>
+      <td>{{ r.group }}</td>
+      <td>{{ r.category }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if total > limit %}
+  <p><a href="{{ more_link }}" class="button">Show more ({{ total - limit }} hidden)</a></p>
+{% endif %}
+{% if not rows and all_rows %}<p class="muted">No item matches these filters.</p>{% endif %}
+{% if not all_rows and jobs.evaluate.running %}<p class="muted">Costing every item… this takes a few seconds.</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Data · The Black Book{% endblock %}
+{% block body %}
+<section class="panel">
+  <h2>Static data (SDE)</h2>
+  <dl>
+    <dt>Live release</dt><dd>{{ sde.live_release or 'none' }}{% if sde.live_build_number %} (build {{ sde.live_build_number }}, released {{ sde.live_release_date }}){% endif %}</dd>
+    <dt>Imported</dt><dd>{{ sde.imported_at | age }}</dd>
+    <dt>Newest release seen</dt><dd>{{ sde.seen_release or 'not checked yet' }}, checked {{ sde.checked_at | age }}</dd>
+  </dl>
+  <p class="muted">Checked at start-up and every {{ state.config.sde.check_interval_hours }} hours. Only tables
+    this tool uses are downloaded, and only when CCP changed them. A failed import keeps the old data.</p>
+  <form method="post" action="/data/sde-update" class="inline"><button {{ 'disabled' if jobs.sde.running }}>Check and update now</button></form>
+  {% if jobs.sde.error %}<p class="error">Last attempt failed: {{ jobs.sde.error }}</p>{% endif %}
+  {% if sde.schema_changes %}
+    <h3>Schema changes CCP reported for tables we use</h3>
+    <ul>{% for e in sde.schema_changes[-10:] %}<li>{{ e.date or '' }} after build {{ e.afterBuildNumber }}:
+      {% for t in e.tables %}{{ t.table }} ({% for f in t.fields %}{{ f.field }} {{ f.change }}{{ '; ' if not loop.last }}{% endfor %}){% endfor %}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Market data (ESI)</h2>
+  <dl>
+    {% for name, at in fetched.items() %}<dt>{{ name }}</dt><dd>{{ at | age }}</dd>{% endfor %}
+  </dl>
+  <form method="post" action="/refresh-prices" class="inline"><button {{ 'disabled' if jobs.prices.running }}>Refresh prices</button></form>
+  {% if jobs.prices.error %}<p class="error">Last refresh failed: {{ jobs.prices.error }}</p>{% endif %}
+  <p class="muted">Data that ESI says has not expired yet is served from cache, as CCP requires.</p>
+</section>
+{% endblock %}

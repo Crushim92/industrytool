@@ -1,0 +1,401 @@
+"""Web app smoke test: stockpile paste, add to project, plan page."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi.testclient import TestClient
+from starlette.datastructures import QueryParams
+
+from industrytool.catalog.settings import Settings
+from industrytool.config import Config, EsiConfig, StorageConfig
+from industrytool.sde.importer import ReleaseInfo, build_database
+from industrytool.web.app import create_app, filter_rows
+from industrytool.web.state import Row
+from tests import sde_fixture as fx
+from tests.test_catalog import PRICES, ec_settings
+
+
+def make_client(tmp_path: Path) -> TestClient:
+    sde_dir = tmp_path / "sde"
+    files = fx.write_tables(tmp_path / "tables")
+    sde_dir.mkdir()
+    build_database(files, sde_dir / "sde.sqlite3", ReleaseInfo("r1", 1, "2026-12-16"), min_rows={})
+    config = Config(
+        esi=EsiConfig(contact="test@example.com"),
+        storage=StorageConfig(database_path=tmp_path / "app.sqlite3", sde_dir=sde_dir),
+    )
+    app = create_app(config, start_background=False)
+    state = app.state.app_state
+    state.save_settings(ec_settings())
+    state.prices = PRICES  # stands in for a price refresh
+    return TestClient(app)
+
+
+def text(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+
+
+def test_stock_project_and_plan(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+
+    r = client.post(
+        "/stock",
+        data={"site": "null EC", "text": "Damage Control I\t1\tModule\nNope 3", "mode": "replace"},
+    )
+    assert r.status_code == 200
+    assert "Saved 1 items to null EC" in text(r.text)
+    assert "Nope 3" in r.text
+
+    r = client.post(
+        "/project/add",
+        data={"type_id": str(fx.MOD_T2), "units": "20", "back": "q=damage"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/?q=damage&added=1")
+
+    page = text(client.get("/plan").text)
+    assert "Project 1" in page
+    assert "Damage Control II" in page
+    assert "Invention" in page and "Build order" in page and "To buy" in page
+    assert "Stock used" in page  # the pasted Damage Control I
+    assert "Maximize profit" in page
+    assert "Everything, one list" in page
+    assert "Accelerant · est. profit" in page
+
+    project_id = client.app.state.app_state.projects().current().project_id  # type: ignore[attr-defined]
+    r = client.post(
+        f"/project/{project_id}",
+        data={
+            "name": "Modules",
+            "item_type": str(fx.MOD_T2),
+            "item_units": "5",
+            "item_decryptor": "Accelerant Decryptor",
+            "site": "null EC",
+            "confidence": "90",
+        },
+    )
+    page = text(r.text)
+    assert "Modules" in page
+    assert "Damage Control II blueprint copy" in page
+    assert "6 runs" in page  # 11-run Accelerant copy, 5 used
+
+    r = client.post(
+        f"/project/{project_id}",
+        data={
+            "item_type": str(fx.MOD_T2),
+            "item_units": "5",
+            "item_decryptor": "best",
+            "confidence": "100",
+        },
+    )
+    assert "confidence must be" in text(r.text)
+
+    assert client.get("/").status_code == 200
+    assert client.get("/stock").status_code == 200
+    assert client.post(f"/project/{project_id}/delete", follow_redirects=False).status_code == 303
+    assert "No projects yet" in text(client.get("/plan").text)
+
+
+def test_decryptor_dropdown_on_item_table(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    page = client.get("/").text
+    assert "Maximize profit" in page and ">Accelerant</option>" in page
+
+    r = client.post(
+        "/decryptor",
+        data={"decryptor": "Accelerant Decryptor", "back": "q=damage"},
+        follow_redirects=False,
+    )
+    assert r.headers["location"] == "/?q=damage"
+    assert state.settings.invention.decryptor == "Accelerant Decryptor"
+    client.post("/decryptor", data={"decryptor": "Nonsense"})
+    assert state.settings.invention.decryptor == "Accelerant Decryptor"  # unknown: ignored
+    client.post("/decryptor", data={"decryptor": "optimal"})
+    assert state.settings.invention.decryptor == "optimal"
+
+
+def form_fields(html: str, action: str) -> list[tuple[str, str]]:
+    """The values a browser would submit for the form posting to ``action``."""
+    from html.parser import HTMLParser
+
+    fields: list[tuple[str, str]] = []
+
+    class Parser(HTMLParser):
+        inside = False
+        textarea: str | None = None
+        select: str | None = None
+        selected = False
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            a = {k: v or "" for k, v in attrs}
+            if tag == "form":
+                self.inside = a.get("action") == action
+            if not self.inside or ("name" not in a and tag != "option"):
+                return
+            if tag == "input":
+                kind = a.get("type", "text")
+                if kind in ("checkbox", "radio") and "checked" not in a:
+                    return
+                fields.append((a["name"], a.get("value", "on" if kind == "checkbox" else "")))
+            elif tag == "textarea":
+                self.textarea = a["name"]
+                fields.append((a["name"], ""))
+            elif tag == "select":
+                self.select, self.selected = a["name"], False
+            elif tag == "option" and self.select and "selected" in a:
+                fields.append((self.select, a.get("value", "")))
+                self.selected = True
+
+        def handle_data(self, data: str) -> None:
+            if self.textarea is not None:
+                name, value = fields[-1]
+                fields[-1] = (name, value + data)
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag == "textarea":
+                self.textarea = None
+            if tag == "select":
+                self.select = None
+            if tag == "form":
+                self.inside = False
+
+    Parser().feed(html)
+    return fields
+
+
+def test_always_buy_and_build_lists(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+
+    def save(buy: str, build: str) -> str:
+        fields = [
+            (k, v)
+            for k, v in form_fields(client.get("/settings").text, "/settings")
+            if k not in ("force_buy", "force_build")
+        ]
+        fields += [("force_buy", buy), ("force_build", build)]
+        r = client.post(
+            "/settings",
+            content=urlencode(fields),
+            headers={"content-type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        return str(r.headers["location"])
+
+    assert save("tritanium\n\nPyerite", "Damage Control I").endswith("saved=1")
+    assert state.settings.force_buy == [fx.TRITANIUM, fx.PYERITE]
+    assert state.settings.force_build == [fx.MOD_T1]
+    page = client.get("/settings").text
+    assert "Tritanium\nPyerite</textarea>" in page
+
+    assert "both" in save("Damage Control I", "Damage Control I")
+    assert "no+blueprint" in save("", "Tritanium")
+    assert "unknown+item" in save("Unobtainium", "")
+    assert state.settings.force_buy == [fx.TRITANIUM, fx.PYERITE]  # failed saves change nothing
+
+
+def test_combined_shopping_list_sums_sites() -> None:
+    from dataclasses import replace
+    from decimal import Decimal as D
+
+    from industrytool.catalog.planning import PlannedProject
+    from industrytool.engine.plan import Line
+    from industrytool.web.app import _combined_purchases
+    from tests import test_plan as tp
+
+    base = tp.plan()
+    goo, fuel = tp.ITEMS[tp.GOO], tp.ITEMS[tp.FUEL]
+    lines = (
+        Line("Sotiyo", goo, 100, D(2)),
+        Line("Tatara", goo, 50, D(2)),
+        Line("Tatara", fuel, 5, None),
+    )
+    planned = PlannedProject(replace(base, purchases=lines), (), ())
+    assert _combined_purchases(planned) == [("Fuel", 5, None), ("Goo", 150, D(300))]
+
+
+def _row(type_id: int, on_market: int | None, **extra: object) -> Row:
+    values: dict[str, object] = dict(
+        type_id=type_id,
+        name=f"Item {type_id}",
+        group="g",
+        category="Module",
+        tech="I",
+        ship_class="standard",
+        activity="manufacturing",
+        obtainable=True,
+        runs=1,
+        quantity=1,
+        seconds=None,
+        cost=None,
+        revenue=None,
+        fees=None,
+        shipping=None,
+        profit=None,
+        roi=None,
+        isk_per_hour=None,
+        isk_per_m3=None,
+        me=None,
+        te=None,
+        on_market=on_market,
+        decryptor=None,
+        flags=(),
+    )
+    values.update(extra)
+    return Row(**values)  # type: ignore[arg-type]
+
+
+def test_min_on_market_filter() -> None:
+    rows = [_row(1, None), _row(2, 1), _row(3, 2), _row(4, 50), _row(5, 0, average_price=True)]
+    settings = Settings(favorites=[2])
+
+    def ids(query: str) -> list[int]:
+        return [r.type_id for r in filter_rows(rows, QueryParams(query), settings)]
+
+    assert ids("") == [2, 3, 4, 5]  # default 2; favorites always shown
+    assert ids("min_market=0") == [1, 2, 3, 4, 5]
+    assert ids("min_market=") == [1, 2, 3, 4, 5]  # emptied field = no minimum
+    assert ids("min_market=10") == [2, 4, 5]  # CCP average: not thin
+    assert ids("min_market=abc") == [2, 3, 4, 5]  # nonsense = default
+
+
+def test_items_page_counts_rows_hidden_as_thin(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    page = client.get("/?min_market=999999").text
+    assert "hidden with fewer than 999999 on market" in page
+    assert 'name="min_market" min="0" value="999999"' in page
+
+
+def test_settings_save_keeps_the_items_page_decryptor(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/decryptor", data={"decryptor": "Accelerant Decryptor"})
+    fields = form_fields(client.get("/settings").text, "/settings")
+    assert "decryptor" not in dict(fields)
+    client.post(
+        "/settings",
+        content=urlencode(fields),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert state.settings.invention.decryptor == "Accelerant Decryptor"
+
+
+def test_refresh_from_any_page_returns_there(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state.start_price_refresh = lambda: None  # no network in tests
+
+    def go(next_page: str) -> str:
+        r = client.post("/refresh-prices", data={"next": next_page}, follow_redirects=False)
+        return str(r.headers["location"])
+
+    assert go("/plan?project=3") == "/plan?project=3"
+    assert go("//elsewhere.example") == "/"  # only paths on this site
+    page = client.get("/settings").text
+    assert 'action="/refresh-prices"' in page and 'name="next" value="/settings"' in page
+    favicon = client.get("/favicon.ico", follow_redirects=False)
+    assert favicon.headers["location"] == "/static/favicon.svg"
+    assert client.get("/static/favicon.svg").status_code == 200
+
+
+def test_capital_ships_always_show() -> None:
+    rows = [
+        _row(
+            1,
+            None,
+            category="Ship",
+            ship_class="supercapital",
+            obtainable=False,
+            flags=("no sell price",),
+        ),
+        _row(2, None, category="Ship", ship_class="capital", flags=("no sell price",)),
+        _row(3, None, category="Ship", flags=("no sell price",)),
+        _row(4, None, category="Module", ship_class="capital", obtainable=False),
+    ]
+    shown = [r.type_id for r in filter_rows(rows, QueryParams(""), Settings())]
+    assert shown == [1, 2]
+    hull = QueryParams("size=standard")
+    assert [
+        r.type_id for r in filter_rows(rows, hull, Settings())
+    ] == []  # other filters still apply
+
+
+def test_input_mode_controls(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    page = client.get("/").text
+    assert 'action="/input-mode"' in page and ">Build everything</option>" in page
+
+    r = client.post("/input-mode", data={"mode": "build", "back": "q=x"}, follow_redirects=False)
+    assert r.headers["location"] == "/?q=x"
+    assert state.settings.build_all and state.settings.build_components
+    client.post("/input-mode", data={"mode": "buy"})
+    assert not state.settings.build_all and not state.settings.build_components
+    client.post("/input-mode", data={"mode": "nonsense"})
+    assert not state.settings.build_components  # unknown: ignored
+
+    fields = form_fields(client.get("/settings").text, "/settings")
+    assert ("input_mode", "buy") in fields
+    fields = [(k, "cheapest" if k == "input_mode" else v) for k, v in fields]
+    client.post(
+        "/settings",
+        content=urlencode(fields),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert state.settings.build_components and not state.settings.build_all
+
+
+def test_item_panel_shows_pooled_jobs(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    page = client.get(f"/item/{fx.MOD_T2}").text
+    assert "<h3>Jobs" in page and "Materials to buy" in page
+    assert "Build tree" not in page
+
+
+def test_runs_per_row_recosts_only_that_row(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state._evaluate_all()
+    before = {r.type_id: r for r in state.results.rows}
+    order = [r.type_id for r in state.results.rows]
+    assert before[fx.MOD_T2].runs == 1 and not before[fx.MOD_T2].custom_runs
+
+    page = client.get("/?min_market=0").text  # the fixture's markets are thin
+    assert f'action="/item/{fx.MOD_T2}/runs"' in page
+    assert ">Excess</a>" in page and '<option value="other">Other…</option>' in page
+
+    r = client.post(
+        f"/item/{fx.MOD_T2}/runs", data={"runs": "10", "back": "q=x"}, follow_redirects=False
+    )
+    assert r.status_code == 303 and r.headers["location"] == "/?q=x"
+    assert state.settings.runs[fx.MOD_T2] == 10
+    assert not state.needs_evaluation()  # no full re-run
+    after = {r.type_id: r for r in state.results.rows}
+    assert [r.type_id for r in state.results.rows] == order  # the row keeps its place
+    assert after[fx.MOD_T2].runs == 10 and after[fx.MOD_T2].custom_runs
+    assert after[fx.MOD_T2].quantity == 10 * before[fx.MOD_T2].quantity
+    assert all(after[t] is before[t] for t in before if t != fx.MOD_T2)
+    assert 'class="runs custom"' in client.get("/?min_market=0").text
+
+    client.post(f"/item/{fx.MOD_T2}/runs", data={"runs": "abc"})  # ignored
+    assert state.settings.runs[fx.MOD_T2] == 10
+    client.post(f"/item/{fx.MOD_T2}/runs", data={"runs": "999999"})
+    assert state.settings.runs[fx.MOD_T2] == 10_000  # capped
+    client.post(f"/item/{fx.MOD_T2}/runs", data={"runs": "1"})
+    assert fx.MOD_T2 not in state.settings.runs  # back to the default
+    assert not {r.type_id: r for r in state.results.rows}[fx.MOD_T2].custom_runs
+
+
+def test_runs_change_during_a_full_run_restarts_it(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state._evaluate_all()
+    state.jobs["evaluate"].running = True  # as if a full run were under way
+    client.post(f"/item/{fx.MOD_T2}/runs", data={"runs": "5"})
+    assert state.settings.runs[fx.MOD_T2] == 5
+    assert state.needs_evaluation()  # the next full run picks the new runs up

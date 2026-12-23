@@ -1,0 +1,31 @@
+# Copy to config/config.yaml (gitignored) and edit.
+esi:
+  # REQUIRED. ESI best practice: identify your app and a way to reach you.
+  # An email address is strongly preferred by CCP.
+  contact: "you@example.com"
+  app_name: "industrytool"
+  base_url: "https://esi.evetech.net"
+  # Sent as X-Compatibility-Date. Shown in CCP's examples; verify against the live spec.
+  compatibility_date: "2025-09-30"
+  timeout_seconds: 30
+  max_retries: 3
+  # Circuit breaker: stop all calls once this many non-2xx/3xx responses
+  # occur within 60s. CCP's hard limit is 100/min, so stay well below it.
+  error_budget_per_minute: 50
+  # CCP also reports the per-IP error budget left (X-ESI-Error-Limit-Remain), which
+  # counts every program on this IP. Pause until it resets once it falls to this value.
+  error_limit_remain_floor: 20
+  # Pause when X-Ratelimit-Remaining falls to this value or lower.
+  low_tokens_threshold: 10
+  low_tokens_pause_seconds: 5
+
+storage:
+  database_path: "data/industrytool.sqlite3"
+  sde_dir: "data/sde"
+
+sde:
+  # CCP's static data service. See SDE.md.
+  base_url: "https://sde.evetech.net"
+  tenant: "tranquility"
+  check_interval_hours: 6
+  timeout_seconds: 120
