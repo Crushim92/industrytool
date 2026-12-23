@@ -83,3 +83,50 @@ def test_shrink() -> None:
     half = shrink(full, items, D("0.5"))
     assert half.steps == {t: n // 2 for t, n in full.steps.items() if n // 2}
     assert half.profit == sum(10 * n for n in half.steps.values())
+
+
+# -- limited changes -------------------------------------------------------------------
+
+
+def test_no_more_changes_than_allowed() -> None:
+    from industrytool.engine.allocate import limited_changes
+
+    items = [cand(t, 10 * t, m=1) for t in (1, 2, 3, 4)]
+    current = {1: 2}
+    target = {2: 1, 3: 1, 4: 1}
+    result, changes = limited_changes(current, target, items, limits(m=10), max_changes=2)
+    # The two best adds: items 4 and 3 (dropping item 1 would lose profit with room to spare).
+    assert {(c.type_id, c.before, c.after) for c in changes} == {(4, 0, 1), (3, 0, 1)}
+    assert result.steps == {1: 2, 3: 1, 4: 1}
+
+
+def test_a_drop_makes_room_for_an_add() -> None:
+    from industrytool.engine.allocate import limited_changes
+
+    # One slot-week (7 days); the current item fills it. Swapping in the better item takes
+    # a drop and an add together.
+    items = [cand(1, 10, m=7), cand(2, 50, m=7)]
+    result, changes = limited_changes({1: 1}, {2: 1}, items, limits(m=1), max_changes=3)
+    assert {(c.type_id, c.after) for c in changes} == {(1, 0), (2, 1)}
+    assert result.steps == {2: 1}
+
+
+def test_fixing_an_overrun_comes_first() -> None:
+    from industrytool.engine.allocate import limited_changes
+
+    # The ISK limit was lowered: the current plan ties up 3,000 of 1,000 allowed.
+    items = [cand(1, 100, isk=1000), cand(2, 90, isk=1000)]
+    result, changes = limited_changes(
+        {1: 2, 2: 1}, {1: 1}, items, limits(m=1, isk=1000), max_changes=1
+    )
+    assert len(changes) == 1 and changes[0].after < changes[0].before
+    assert result.capital < 3000
+
+
+def test_items_no_longer_candidates_can_only_be_dropped() -> None:
+    from industrytool.engine.allocate import limited_changes
+
+    items = [cand(1, 10, m=1)]
+    result, changes = limited_changes({99: 5}, {1: 3}, items, limits(m=1), max_changes=5)
+    assert {(c.type_id, c.after) for c in changes} == {(1, 3)}  # dropping 99 gains nothing
+    assert result.steps == {1: 3}  # 99 has no numbers, so it isn't in the totals

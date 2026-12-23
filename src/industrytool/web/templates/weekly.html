@@ -26,11 +26,51 @@
   {% endif %}
 </section>
 
+{% if changes %}
+{% set standing = changes.standing %}
+<section class="panel">
+  <h2>Changes to the standing plan: <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h2>
+  {% if changes.changes %}
+    <p class="muted">The {{ changes.changes | length }} change{{ 's' if changes.changes | length != 1 }} (at most {{ settings.weekly.max_changes }} per cycle)
+      that move it furthest towards the best plan from scratch, below.</p>
+    {% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
+    <table class="compact">
+      <tr><th>Item</th><th class="num">Units now</th><th class="num">Suggested</th><th class="num" title="Estimated from the item table">Profit change</th></tr>
+      {% for ch in changes.changes %}
+        {% set c = by_id.get(ch.type_id) %}
+        <tr><td>{{ names.get(ch.type_id, ch.type_id) }}</td>
+          <td class="num">{{ '{:,}'.format(ch.before * c.units_per_step) if c else '' }}</td>
+          <td class="num">{{ '{:,}'.format(ch.after * c.units_per_step) if c else 'drop' }}</td>
+          {% set delta = (ch.after - ch.before) * c.profit if c else none %}
+          <td class="num {{ 'pos' if delta and delta > 0 else 'neg' if delta }}">{{ delta | isk(0) }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">No change would help within the limits: keep running it as it is.</p>
+  {% endif %}
+  {% if changes.unknown %}
+    <p class="muted">Kept as they are, since there are no numbers to judge them by now (no market history, flagged, or not profitable):
+      {% for t in changes.unknown %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% endfor %}.</p>
+  {% endif %}
+  {% if changes.fits %}
+    <div class="notice ok">With these changes: profit {{ changes.planned.profit_cash | isk(0) }} per cycle,
+      peak {{ changes.schedule.peak_capital | isk(0) }} ISK tied up, and the slots keep up.</div>
+  {% else %}
+    <div class="notice error">With these changes it doesn't fit: {{ changes.problem or 'it could not be checked' }}.
+      Allow more changes per cycle in Settings, or start again from the plan below.</div>
+  {% endif %}
+  {% if changes.changes %}
+    <form method="post" action="/weekly/apply"><button>Apply these changes</button>
+      <span class="muted">Updates the standing plan and opens it on the Plan page.</span></form>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if suggestion and suggestion.allocation.steps %}
 {% set alloc = suggestion.allocation %}
 {% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
 <section class="panel">
-  <h2>Builds per cycle</h2>
+  <h2>{{ 'Best plan from scratch' if changes else 'Builds per cycle' }}</h2>
   <div class="scroll"><table class="compact">
     <tr><th>Item</th><th class="num">Units</th><th>Limited by</th><th class="num" title="Estimated: the item table's profit, scaled">Profit</th>
       <th class="num" title="Manufacturing slot-days per cycle">Mfg days</th><th class="num" title="Reaction slot-days per cycle">Reaction days</th><th class="num" title="Science (copying and invention) slot-days per cycle">Science days</th>
@@ -70,7 +110,7 @@
   {% endif %}
 
   <form method="post" action="/weekly/send">
-    <button>Make this the standing weekly plan</button>
+    <button>{{ 'Replace the standing plan with this' if changes else 'Make this the standing weekly plan' }}</button>
     <span class="muted">Saves it as a project and opens it on the Plan page for the buy list and build order.</span>
   </form>
 </section>

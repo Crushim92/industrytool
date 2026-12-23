@@ -698,19 +698,46 @@ def create_app(
             return None
         return weekly.suggest(state, settings, rows)
 
+    def standing_project() -> Project | None:
+        project_id = state.settings.weekly.standing_project
+        project = state.projects().get(project_id) if project_id else None
+        return project if project is not None and project.items else None
+
+    def weekly_changes() -> weekly.Changes | None:
+        standing = standing_project()
+        with state.lock:
+            rows = list(state.results.rows)
+            settings = state.settings
+        if standing is None or not rows:
+            return None
+        return weekly.standing_changes(state, settings, rows, standing)
+
     @app.get("/weekly", response_class=HTMLResponse)
     def weekly_view(request: Request) -> HTMLResponse:
         if state.needs_evaluation():
             state.start_evaluate()
-        suggestion = weekly_suggestion()
-        names = suggestion.candidates.rows if suggestion else {}
+        changes = weekly_changes()
+        suggestion = changes.target if changes else weekly_suggestion()
+        static = state.static
         return render(
             request,
             "weekly.html",
             suggestion=suggestion,
-            names={t: r.name for t, r in names.items()},
+            changes=changes,
+            names=({t: info.item.name for t, info in static.types.items()} if static else {}),
             settings=state.settings,
         )
+
+    @app.post("/weekly/apply")
+    def weekly_apply() -> Response:
+        """Make the suggested changes to the standing weekly plan."""
+        changes = weekly_changes()
+        if changes is None:
+            return RedirectResponse("/weekly", status_code=303)
+        project = changes.standing
+        project.items = changes.items()
+        state.projects().save(project)
+        return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
     @app.post("/weekly/send")
     def weekly_send() -> Response:

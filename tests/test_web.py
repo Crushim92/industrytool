@@ -754,3 +754,34 @@ def test_weekly_page_before_costing(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     state = client.app.state.app_state  # type: ignore[attr-defined]
     monkeypatch.setattr(state, "start_evaluate", lambda: False)  # stay uncosted
     assert "hasn't been costed yet" in text(client.get("/weekly").text)
+
+
+def test_weekly_changes_to_the_standing_plan(tmp_path: Path) -> None:
+    from industrytool.catalog.planning import ProjectItem
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    project = state.projects().get(state.settings.weekly.standing_project)
+    best = {i.type_id: i.units for i in project.items}
+
+    page = text(client.get("/weekly").text)
+    assert "Changes to the standing plan" in page and "Best plan from scratch" in page
+    assert "No change would help" in page  # it is the best plan
+
+    # Run fewer Damage Control IIs than the best plan, and an item with no history.
+    project.items = [
+        ProjectItem(fx.MOD_T2, 10, "best"),
+        ProjectItem(fx.SHIP, best[fx.SHIP], "best"),
+        ProjectItem(fx.REACTION_OUT, 3000, "best"),
+    ]
+    state.projects().save(project)
+    page = text(client.get("/weekly").text)
+    assert "Damage Control II 10" in page  # units now, then the suggestion
+    assert "Kept as they are" in page and "Fullerides" in page
+    assert "Apply these changes" in page
+
+    client.post("/weekly/apply")
+    after = {i.type_id: i.units for i in state.projects().get(project.project_id).items}
+    assert after[fx.MOD_T2] == best[fx.MOD_T2]
+    assert after[fx.REACTION_OUT] == 3000  # kept

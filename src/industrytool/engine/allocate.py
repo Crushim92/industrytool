@@ -151,3 +151,92 @@ def _score(c: Candidate, weights: Mapping[str, Decimal], limits: Limits) -> Deci
     if limits.capital and c.capital > 0:
         use += weights.get("capital", Decimal(0)) * c.capital / limits.capital
     return c.profit / use if use else Decimal("Infinity")
+
+
+# -- changing a running plan slowly ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Change:
+    type_id: int
+    before: int  # steps per cycle now
+    after: int  # steps suggested
+
+
+def limited_changes(
+    current: Mapping[int, int],
+    target: Mapping[int, int],
+    candidates: Sequence[Candidate],
+    limits: Limits,
+    max_changes: int,
+) -> tuple[Allocation, tuple[Change, ...]]:
+    """At most ``max_changes`` items moved from ``current`` towards ``target``.
+
+    Each round applies the change (an item set to its target steps) that most
+    reduces any overrun of the limits, or else most raises estimated profit
+    without overrunning; if no single change helps, the best pair (so a drop
+    can make room for an add). Items without a candidate can only be dropped,
+    and count as using nothing.
+    """
+    by_id = {c.type_id: c for c in candidates}
+    working = dict(current)
+    pending = {
+        t: target.get(t, 0) for t in {*current, *target} if target.get(t, 0) != current.get(t, 0)
+    }
+    pending = {t: n for t, n in pending.items() if t in by_id or n == 0}
+    applied: list[Change] = []
+
+    def state(steps: Mapping[int, int]) -> tuple[Decimal, Decimal]:
+        return _overrun(steps, by_id, limits), _profit(steps, by_id)
+
+    while pending and len(applied) < max_changes:
+        base_over, base_profit = state(working)
+        best: tuple[Decimal, Decimal, tuple[int, ...]] | None = None
+        moves: list[tuple[int, ...]] = [(t,) for t in sorted(pending)]
+        if max_changes - len(applied) >= 2:
+            moves += [(a, b) for a in sorted(pending) for b in sorted(pending) if a < b]
+        for move in moves:
+            trial = {**working, **{t: pending[t] for t in move}}
+            over, profit = state(trial)
+            if over > base_over or (over == base_over and profit <= base_profit):
+                continue  # no better
+            # Less overrun first, then more profit per change. Singles are tried first
+            # and only a strictly better move replaces the best, so they win ties.
+            key = (base_over - over, (profit - base_profit) / len(move), move)
+            if best is None or key[:2] > best[:2]:
+                best = key
+        if best is None:
+            break
+        for t in best[2]:
+            applied.append(Change(t, current.get(t, 0), pending.pop(t)))
+            working[t] = applied[-1].after
+    steps = {t: n for t, n in working.items() if n > 0 and t in by_id}
+    return _total(candidates, steps, {}), tuple(applied)
+
+
+def _profit(steps: Mapping[int, int], by_id: Mapping[int, Candidate]) -> Decimal:
+    return sum((by_id[t].profit * n for t, n in steps.items() if t in by_id), Decimal(0))
+
+
+def _overrun(steps: Mapping[int, int], by_id: Mapping[int, Candidate], limits: Limits) -> Decimal:
+    """How far over its limits an allocation is: the sum of each resource's overrun share."""
+    use: dict[str, Decimal] = {}
+    for t, n in steps.items():
+        c = by_id.get(t)
+        if c is None:
+            continue
+        for kind, seconds in c.work.items():
+            use[str(kind)] = use.get(str(kind), Decimal(0)) + seconds * n
+        use["capital"] = use.get("capital", Decimal(0)) + c.capital * n
+        item_cap = limits.capital * limits.max_item_share
+        if c.capital * n > item_cap:
+            use[f"item {t}"] = c.capital * n - item_cap
+    over = Decimal(0)
+    for resource, amount in use.items():
+        if resource.startswith("item "):
+            over += amount / limits.capital if limits.capital else amount
+            continue
+        have = limits.capital if resource == "capital" else limits.capacity(SlotKind(resource))
+        if amount > have:
+            over += (amount - have) / have if have else amount
+    return over

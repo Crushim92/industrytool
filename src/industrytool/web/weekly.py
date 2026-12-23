@@ -13,7 +13,7 @@ at most its lead time plus one cycle.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from industrytool.catalog.planning import BEST, PlannedProject, ProjectItem
@@ -22,9 +22,11 @@ from industrytool.catalog.settings import Settings
 from industrytool.engine.allocate import (
     Allocation,
     Candidate,
+    Change,
     Limits,
     allocate,
     capital_per_step,
+    limited_changes,
     shrink,
 )
 from industrytool.engine.plan import PlanError
@@ -177,3 +179,72 @@ def _overrun(schedule: PlanSchedule, settings: Settings) -> tuple[str, Decimal]:
         return "", Decimal(1)
     share, reason = min(cuts)
     return reason, share
+
+
+# -- changing the standing plan slowly ----------------------------------------------
+
+
+@dataclass(frozen=True)
+class Changes:
+    """Suggested changes to the standing weekly plan, checked like a suggestion."""
+
+    standing: Project
+    target: Suggestion  # the best plan from scratch, which the changes move towards
+    allocation: Allocation  # the standing plan with the changes made
+    changes: tuple[Change, ...]
+    units: dict[int, int]  # item -> units per cycle after the changes
+    unknown: tuple[int, ...]  # standing items that aren't candidates now (kept as they are)
+    planned: PlannedProject | None
+    schedule: PlanSchedule | None
+    fits: bool
+    problem: str = ""
+
+    def items(self) -> list[ProjectItem]:
+        """The standing plan's items after the changes; decryptors chosen there are kept."""
+        decryptors = {i.type_id: i.decryptor for i in self.standing.items}
+        return [
+            ProjectItem(t, n, decryptors.get(t, BEST))
+            for t, n in sorted(self.units.items(), key=lambda kv: -kv[1])
+            if n > 0
+        ]
+
+
+def standing_changes(
+    state: AppState, settings: Settings, rows: Iterable[Row], standing: Project
+) -> Changes:
+    """At most ``max_changes`` changes to ``standing``, towards the best plan from scratch."""
+    rows = list(rows)
+    target = suggest(state, settings, rows)
+    found = target.candidates
+    by_id = {c.type_id: c for c in found.chosen}
+    current = {
+        i.type_id: max(1, round(i.units / by_id[i.type_id].units_per_step))
+        for i in standing.items
+        if i.type_id in by_id
+    }
+    unknown = tuple(i.type_id for i in standing.items if i.type_id not in by_id)
+    allocation, changes = limited_changes(
+        current,
+        target.allocation.steps,
+        found.chosen,
+        limits(settings),
+        settings.weekly.max_changes,
+    )
+    units = {t: n * by_id[t].units_per_step for t, n in allocation.steps.items()}
+    units |= {i.type_id: i.units for i in standing.items if i.type_id in unknown}
+    planned: PlannedProject | None = None
+    schedule: PlanSchedule | None = None
+    problem = ""
+    result = Changes(standing, target, allocation, changes, units, unknown, None, None, False)
+    items = result.items()
+    if items:
+        try:
+            planned = _plan(state, items)
+            if planned is not None:
+                days = sell_days(planned, state.prices, settings.market.market_share)
+                schedule = schedule_plan(planned, settings.slots, days)
+                problem, _ = _overrun(schedule, settings)
+        except (TooManyJobs, PlanError) as exc:
+            problem = str(exc)
+    fits = schedule is not None and not problem
+    return replace(result, planned=planned, schedule=schedule, fits=fits, problem=problem)
