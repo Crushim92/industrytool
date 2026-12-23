@@ -17,6 +17,7 @@ from industrytool.market.data import MarketStore
 from industrytool.market.history import (
     HistoryStats,
     RateLimiter,
+    days_to_sell,
     fetch_history,
     summarize,
 )
@@ -197,3 +198,21 @@ def test_history_queue_order_and_filters() -> None:
     )
     assert queue == [5, 2, 1, 7]
     assert history_queue(rows, {5}, {}, now=0, max_age_seconds=1, limit=2) == [5, 2]
+
+
+# -- days to sell -------------------------------------------------------------------
+
+
+def test_days_to_sell_at_a_market_share() -> None:
+    assert days_to_sell(30, D(100), D("0.15")) == 2  # 15 a day
+    assert days_to_sell(30, None, D("0.15")) is None  # no history yet
+    assert days_to_sell(30, D(0), D("0.15")) is None  # nothing sells
+
+
+def test_roi_per_day_counts_days_to_sell_when_known() -> None:
+    from dataclasses import replace
+
+    base = replace(row(1, 100), roi=D("0.2"), lead_days=D(2))
+    assert base.days_held == 2 and base.roi_per_day == D("0.1")
+    selling = replace(base, days_to_sell=D(3))
+    assert selling.days_held == 5 and selling.roi_per_day == D("0.04")

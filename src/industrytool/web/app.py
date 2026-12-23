@@ -24,6 +24,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from starlette.datastructures import QueryParams
 
+from industrytool.catalog.catalog import Catalog
 from industrytool.catalog.facilities import SettingsError
 from industrytool.catalog.planning import (
     MAX_UNITS,
@@ -47,6 +48,7 @@ from industrytool.engine.build import Decision
 from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.types import Activity
+from industrytool.market.history import days_to_sell
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web.state import AppState, Row
 
@@ -77,6 +79,7 @@ SORTABLE = {
     "slot_days",
     "isk_per_slot_day",
     "lead_days",
+    "days_to_sell",
     "roi_per_day",
     "me",
     "te",
@@ -668,6 +671,7 @@ def create_app(
             multibuy=_multibuy(planned) if planned else {},
             combined=_combined_purchases(planned) if planned else [],
             depth=_depth_rows(planned) if planned else [],
+            sell_days=_sell_days(planned, catalog) if planned and catalog else {},
         )
 
     # -- settings ------------------------------------------------------------------------
@@ -760,6 +764,16 @@ def _multibuy(planned: PlannedProject) -> dict[str, str]:
     for line in planned.plan.purchases:
         by_site[line.site].append(f"{line.item.name} {line.quantity}")
     return {site: "\n".join(lines) for site, lines in by_site.items()}
+
+
+def _sell_days(planned: PlannedProject, catalog: Catalog) -> dict[int, Decimal | None]:
+    """Days to sell each planned item at the market share in settings."""
+    share = catalog.settings.market.market_share
+    per_day = catalog.prices.units_per_day
+    return {
+        s.item.type_id: days_to_sell(s.units, per_day.get(s.item.type_id), share)
+        for s in planned.sales
+    }
 
 
 def _depth_rows(planned: PlannedProject) -> list[tuple[str, Walk]]:
@@ -963,6 +977,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         shipping_per_m3=dec("shipping_per_m3"),
         shipping_collateral_rate=dec("shipping_collateral_pct") / 100,
         shipping_in_per_m3=dec("shipping_in_per_m3"),
+        market_share=dec("market_share_pct", "15") / 100,
         custom_prices=custom,
         use_custom_prices=bool(form.get("use_custom_prices")),
     )
@@ -976,8 +991,6 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
 
 def catalog_check(state: AppState, settings: Settings) -> None:
     """Resolve every name in the settings now, so errors show on the settings page."""
-    from industrytool.catalog.catalog import Catalog
-
     if state.static is None or state.prices is None:
         return
     Catalog(state.static, settings, state.prices, state.constants)

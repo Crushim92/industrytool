@@ -69,6 +69,7 @@
     <label>Corp standing <input name="corp_standing" class="short" value="{{ settings.market.corp_standing }}"></label>
     <label>Shipping ISK per m³ <input name="shipping_per_m3" class="short" value="{{ settings.market.shipping_per_m3 }}"></label>
     <label>Shipping collateral % <input name="shipping_collateral_pct" class="short" value="{{ settings.market.shipping_collateral_rate * 100 }}"></label>
+    <label title="Share of an item's daily sales (from market history) your sell orders take. Sets Days to sell.">Market share % <input name="market_share_pct" class="short" value="{{ settings.market.market_share * 100 }}"></label>
     <label>Shipping materials in, ISK per m³ <input name="shipping_in_per_m3" class="short" value="{{ settings.market.shipping_in_per_m3 }}"></label>
     <label><input type="checkbox" name="use_custom_prices" value="1" {{ 'checked' if settings.market.use_custom_prices }}> Use custom prices</label>
     <label>Custom prices <span class="muted">one per line: <code>Item name = price</code></span>

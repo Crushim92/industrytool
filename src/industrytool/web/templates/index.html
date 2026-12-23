@@ -99,7 +99,8 @@
     {{ col('slot_days', 'Slot-days', 'num', 'Days of job slot time the whole chain uses: manufacturing + reactions + science (copying and expected invention). Hover a value for the split.') }}
     {{ col('isk_per_slot_day', 'ISK/slot-day', 'num', 'Profit per day of one job slot, over the whole chain') }}
     {{ col('lead_days', 'Lead time', 'num', 'Longest chain from the first job to the finished item, with each level run side by side') }}
-    {{ col('roi_per_day', 'ROI/day', 'num', 'ROI per day of lead time. Time to sell is not counted yet.') }}
+    {{ col('days_to_sell', 'Days to sell', 'num', 'Days to sell this quantity on sell orders at your market share (Settings) of daily sales. Blank until history is fetched.') }}
+    {{ col('roi_per_day', 'ROI/day', 'num', 'ROI per day the ISK is out: lead time plus days to sell (lead time only until history is fetched)') }}
     {{ col('isk_per_m3', 'ISK/m³', 'num') }}
     {{ col('me', 'ME', 'num') }}
     {{ col('te', 'TE', 'num') }}
@@ -154,6 +155,7 @@
       <td class="num"{% if r.slot_days is not none %} title="Manufacturing {{ r.manufacturing_days | isk }} · Reactions {{ r.reaction_days | isk }} · Science {{ r.science_days | isk }}"{% endif %}>{{ r.slot_days | isk }}</td>
       <td class="num">{{ r.isk_per_slot_day | isk }}</td>
       <td class="num">{{ (r.lead_days * 86400) | duration if r.lead_days is not none }}</td>
+      <td class="num">{{ r.days_to_sell | isk }}</td>
       <td class="num {{ 'pos' if r.roi_per_day and r.roi_per_day > 0 else 'neg' if r.roi_per_day is not none }}">{{ r.roi_per_day | pct }}</td>
       <td class="num">{{ r.isk_per_m3 | isk }}</td>
       <td class="num">{{ r.me if r.me is not none }}</td>

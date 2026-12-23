@@ -73,6 +73,9 @@ class MarketSettingsModel(_Model):
     shipping_in_per_m3: Decimal = Decimal(0)  # bought materials to the build site
     custom_prices: dict[int, Decimal] = Field(default_factory=dict)
     use_custom_prices: bool = True
+    # Share of an item's daily sales (market history) we expect to take with our
+    # sell orders: sets the days to sell. 0.15 = 15%.
+    market_share: Decimal = Field(default=Decimal("0.15"), gt=0, le=1)
 
 
 class InventionSettings(_Model):

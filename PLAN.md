@@ -347,6 +347,13 @@ look profitable. Rows show "loading" until their history arrives.
      profitable rows first): average units sold per day and a trend. Hub order price levels
      stored (new migration). Inputs priced by walking the sell orders at the planned
      quantity; days to sell = units / (share x daily volume), share a setting (default 15%).
+     Built 2026-12-22 in four steps: B1 history (market/history.py, Data page button, Sold/day
+     column; fetching is manual, like price refresh, so the app never calls ESI unasked);
+     B2 sell price levels stored at each refresh (cheapest 100 per item); B3 the Plan page
+     walks the book for its purchases (engine/depth.py; build-or-buy still uses the cheapest
+     price, since quantity-dependent prices through the whole engine would be a large,
+     risky change; only what the plan buys is repriced); B4 market share setting, Days to
+     sell in the table and the Plan page, and ROI/day over lead time plus days to sell.
    - **C. Slots and scheduler.** Slots per activity (and per character later). Discrete jobs
      placed with precedence, longest chain first, earliest free slot; jobs over the max job
      length split. Simulated for about 4 repeated weeks; week 3 onwards reports slot use per

@@ -77,6 +77,16 @@ def summarize(type_id: int, entries: Iterable[Mapping[str, Any]], today: date) -
     )
 
 
+def days_to_sell(units: int, units_per_day: Decimal | None, share: Decimal) -> Decimal | None:
+    """Days to sell ``units`` on sell orders if we take ``share`` of the daily sales.
+
+    None when there is no history yet; also None when nothing sells (never).
+    """
+    if not units_per_day or share <= 0:
+        return None
+    return Decimal(units) / (units_per_day * share)
+
+
 class RateLimiter:
     """At most ``per_minute`` calls in any 60 seconds; ``wait`` sleeps until one is allowed."""
 

@@ -583,3 +583,23 @@ def test_plan_walks_the_sell_orders_for_purchases(tmp_path: Path) -> None:
     state.save_settings(settings)
     state.prices = PRICES  # saving market settings reloads prices from the (empty) store
     assert state.plan(project).depth == ()
+
+
+def test_days_to_sell_in_table_settings_and_plan(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    settings = state.settings.model_copy(deep=True)
+    settings.market.market_share = D("0.5")
+    state.save_settings(settings)
+    state.prices = replace(PRICES, units_per_day={fx.MOD_T2: D(4)})  # 2 a day at 50%
+    state._evaluate_all()
+    row = {r.type_id: r for r in state.results.rows}[fx.MOD_T2]
+    assert row.days_to_sell == D(row.quantity) / 2
+    assert row.days_held == row.lead_days + row.days_to_sell
+    assert 'name="market_share_pct" class="short" value="50' in client.get("/settings").text
+
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "10"})
+    page = client.get("/plan").text
+    assert "Days to sell" in page and ">5.0<" in page  # 10 units at 2 a day

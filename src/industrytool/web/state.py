@@ -27,7 +27,7 @@ from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
 from industrytool.market.data import MarketStore
-from industrytool.market.history import RateLimiter, fetch_history
+from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
 from industrytool.sde import SdeSync
 from industrytool.stock.parse import ParsedStock, parse_stock
 from industrytool.store import connect
@@ -79,6 +79,7 @@ class Row:
     science_days: Decimal | None = None  # copying and invention
     lead_days: Decimal | None = None
     units_per_day: Decimal | None = None  # sold in the hub's region; None = not fetched
+    days_to_sell: Decimal | None = None  # the row's quantity at our market share
 
     @property
     def mostly_excess(self) -> bool:
@@ -99,11 +100,19 @@ class Row:
         return None if self.profit is None or not days else self.profit / days
 
     @property
-    def roi_per_day(self) -> Decimal | None:
-        """ROI per day of lead time: how fast the ISK spent comes back as profit."""
-        if self.roi is None or not self.lead_days:
+    def days_held(self) -> Decimal | None:
+        """Lead time plus days to sell (when history is known): how long the ISK is out."""
+        if self.lead_days is None:
             return None
-        return self.roi / self.lead_days
+        return self.lead_days + (self.days_to_sell or Decimal(0))
+
+    @property
+    def roi_per_day(self) -> Decimal | None:
+        """ROI per day the ISK is out: how fast the ISK spent comes back as profit."""
+        days = self.days_held
+        if self.roi is None or not days:
+            return None
+        return self.roi / days
 
 
 @dataclass
@@ -508,6 +517,7 @@ def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
             flags or (str(Flag.NO_BLUEPRINT),),
         )
     slots = slot_use(ev, result.invention)
+    sold_per_day = catalog.prices.units_per_day.get(info.item.type_id)
     fees = (
         (ev.sales_tax or Decimal(0)) + (ev.broker_fee or Decimal(0))
         if ev.sales_tax is not None
@@ -541,7 +551,8 @@ def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
         average_price=info.item.type_id in catalog.sell_from_average,
         excess=ev.excess,
         custom_runs=catalog.settings.runs.get(info.item.type_id, 1) != 1,
-        units_per_day=catalog.prices.units_per_day.get(info.item.type_id),
+        units_per_day=sold_per_day,
+        days_to_sell=days_to_sell(ev.quantity, sold_per_day, catalog.settings.market.market_share),
         manufacturing_days=slots.manufacturing / DAY,
         reaction_days=slots.reaction / DAY,
         science_days=slots.science / DAY,

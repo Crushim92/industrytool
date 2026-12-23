@@ -103,10 +103,10 @@
     {% endif %}
   </dl>
   <table class="compact">
-    <tr><th>Item</th><th class="num">Units</th><th>Decryptor</th><th class="num">Sell price</th><th class="num">Revenue</th><th class="num">Tax + fees</th></tr>
+    <tr><th>Item</th><th class="num">Units</th><th>Decryptor</th><th class="num">Sell price</th><th class="num">Revenue</th><th class="num">Tax + fees</th><th class="num" title="At your market share of daily sales (Settings). Blank until history is fetched (Data page).">Days to sell</th></tr>
     {% for s in planned.sales %}
       <tr><td>{{ s.item.name }}</td><td class="num">{{ '{:,}'.format(s.units) }}</td><td>{{ s.decryptor.name if s.decryptor else '' }}</td>
-        <td class="num">{% if s.average_price %}<span class="tag avg" title="No sell orders at the hub: CCP's average traded price">avg</span> {% endif %}{{ s.unit_sell_price | isk }}</td><td class="num">{{ s.revenue | isk(0) }}</td><td class="num">{{ s.fees | isk(0) }}</td></tr>
+        <td class="num">{% if s.average_price %}<span class="tag avg" title="No sell orders at the hub: CCP's average traded price">avg</span> {% endif %}{{ s.unit_sell_price | isk }}</td><td class="num">{{ s.revenue | isk(0) }}</td><td class="num">{{ s.fees | isk(0) }}</td><td class="num">{{ sell_days.get(s.item.type_id) | isk(1) }}</td></tr>
     {% endfor %}
   </table>
   <p class="muted">Costs are for the project as a whole: shared jobs and stock can't be split between items exactly.</p>
