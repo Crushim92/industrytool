@@ -51,6 +51,20 @@ class SkillSettings(_Model):
     implant_time_multipliers: dict[Activity, Decimal] = Field(default_factory=dict)
 
 
+class SlotSettings(_Model):
+    """Job slots across all characters, per kind of slot; the weekly cycle's length.
+
+    Science slots run copying and invention (and research). Until characters
+    come from ESI, these are totals entered by hand. A character with every
+    slot skill at V has 11 of each kind.
+    """
+
+    manufacturing: int = Field(default=11, ge=0, le=1000)
+    reaction: int = Field(default=11, ge=0, le=1000)
+    science: int = Field(default=11, ge=0, le=1000)
+    cycle_days: Decimal = Field(default=Decimal(7), gt=0, le=90)
+
+
 class BlueprintOverride(_Model):
     me: int = Field(ge=0, le=10)
     te: int = Field(ge=0, le=20)
@@ -96,6 +110,7 @@ class Settings(_Model):
         ]
     )
     skills: SkillSettings = SkillSettings()
+    slots: SlotSettings = SlotSettings()
     market: MarketSettingsModel = MarketSettingsModel()
     invention: InventionSettings = InventionSettings()
     default_me: int = Field(default=10, ge=0, le=10)

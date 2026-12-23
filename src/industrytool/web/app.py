@@ -958,6 +958,12 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         build_all=form.get("input_mode") == "build",
         alpha_clone=bool(form.get("alpha_clone")),
         max_job_days=dec("max_job_days", "30"),
+        slots={
+            "manufacturing": int(form.get("slots_manufacturing") or 11),
+            "reaction": int(form.get("slots_reaction") or 11),
+            "science": int(form.get("slots_science") or 11),
+            "cycle_days": dec("cycle_days", "7"),
+        },
         blueprints={k: v.model_dump() for k, v in overrides.items()},
         owned_blueprints=owned,
     )

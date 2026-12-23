@@ -603,3 +603,20 @@ def test_days_to_sell_in_table_settings_and_plan(tmp_path: Path) -> None:
     client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "10"})
     page = client.get("/plan").text
     assert "Days to sell" in page and ">5.0<" in page  # 10 units at 2 a day
+
+
+def test_slot_settings_round_trip(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    fields = dict(form_fields(client.get("/settings").text, "/settings"))
+    assert fields["slots_manufacturing"] == "11" and fields["cycle_days"] == "7"
+    fields.update(slots_manufacturing="40", slots_reaction="35", slots_science="15")
+    fields["cycle_days"] = "7.5"
+    client.post(
+        "/settings",
+        content=urlencode(list(fields.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    slots = state.settings.slots
+    assert (slots.manufacturing, slots.reaction, slots.science) == (40, 35, 15)
+    assert slots.cycle_days == D("7.5")

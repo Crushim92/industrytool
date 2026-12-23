@@ -90,6 +90,16 @@
 
   <div class="column">
   <section>
+    <h2>Job slots</h2>
+    <p class="muted">Totals across all your characters. A character with every slot skill at V has 11 of each.
+      Used to schedule plans (Plan page).</p>
+    <label>Manufacturing <input type="number" name="slots_manufacturing" min="0" max="1000" value="{{ settings.slots.manufacturing }}"></label>
+    <label>Reactions <input type="number" name="slots_reaction" min="0" max="1000" value="{{ settings.slots.reaction }}"></label>
+    <label>Science <span class="muted">(copying and invention)</span> <input type="number" name="slots_science" min="0" max="1000" value="{{ settings.slots.science }}"></label>
+    <label>Cycle, days <input name="cycle_days" class="short" value="{{ settings.slots.cycle_days }}"></label>
+  </section>
+
+  <section>
     <h2>Skills</h2>
     <label>All skills at level <input type="number" name="default_skill_level" min="0" max="5" value="{{ settings.skills.default_level }}"></label>
     <label>Exceptions <span class="muted">one per line: <code>Skill name = level</code></span>
