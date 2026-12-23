@@ -358,6 +358,13 @@ look profitable. Rows show "loading" until their history arrives.
      placed with precedence, longest chain first, earliest free slot; jobs over the max job
      length split. Simulated for about 4 repeated weeks; week 3 onwards reports slot use per
      activity, weekly output and peak working capital. A Schedule section on the Plan page.
+     Built 2026-12-22: C1 slot totals and cycle length in Settings (default 11 each, 7 days);
+     C2 engine/schedule.py (event-driven, longest chain first, 4 repeated batches, slot use
+     over the third cycle); C3 engine/plan_schedule.py (plan steps keep each job's time and
+     the recipe's inputs; a step waits for all of its inputs' jobs, so batch times are a
+     little long; one copy job per invented item, one job per attempt); C4 the Plan page's
+     Schedule section: keeps up or not, load and busy share per slot kind, batch time, peak
+     ISK tied up (batches out at once x ISK per batch, out until the last item is sold).
    - **D. Weekly allocator page.** Inputs: slots, peak capital, cycle length, market share
      cap, max capital share per item, candidate filters. Output: batches per item, slot use,
      peak capital, weekly profit, market share, and as a diff against the standing plan.

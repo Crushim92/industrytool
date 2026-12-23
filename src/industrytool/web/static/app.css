@@ -137,3 +137,7 @@ select.runs { padding: 0 2px; font-size: 12px; text-align: right; }
 select.runs.custom { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 td.warn { color: var(--warn); }
 tr.excessive td.name { box-shadow: inset 3px 0 var(--warn); }
+
+/* Slot use bar on the Plan page's schedule */
+.bar { display: inline-block; width: 120px; height: 0.7em; background: #1b222c; vertical-align: middle; }
+.bar > span { display: block; height: 100%; background: var(--pos); }

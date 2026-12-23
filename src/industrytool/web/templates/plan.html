@@ -112,6 +112,43 @@
   <p class="muted">Costs are for the project as a whole: shared jobs and stock can't be split between items exactly.</p>
 </section>
 
+{% if schedule %}
+{% set st = schedule.steady %}
+<section class="panel">
+  <h2>Schedule: this project every {{ st.cycle | duration }}</h2>
+  {% if st.keeps_up %}
+    <div class="notice ok">Your slots keep up: each batch takes {{ st.lead | duration }} from release to its last job.</div>
+  {% elif st.schedule.unscheduled %}
+    <div class="notice error">{{ st.schedule.unscheduled | length }} jobs have no slot of their kind (see Settings, Job slots).</div>
+  {% else %}
+    <div class="notice error">Your slots can't keep up: each batch finishes later than the one before. Plan less, or add slots.</div>
+  {% endif %}
+  <table class="compact">
+    <tr><th>Slots</th><th class="num">Slots</th><th class="num">Work per batch, slot-days</th>
+      <th class="num" title="Work per batch / (slots × cycle). Over 100%, the slots can't keep up.">Load</th>
+      <th title="Share of slot time busy once batches overlap, as in a running operation">Busy</th></tr>
+    {% for kind, slots in schedule.slots.items() %}
+      {% set load = st.load.get(kind) %}
+      {% set busy = st.busy.get(kind, 0) %}
+      <tr><td>{{ kind.value | capitalize }}</td><td class="num">{{ slots }}</td>
+        <td class="num">{{ schedule.work_days.get(kind, 0) | isk }}</td>
+        <td class="num {{ 'neg' if load and load > 1 }}">{{ ('no slots' if not slots else load | pct) if load is not none else '' }}</td>
+        <td><span class="bar"><span style="width: {{ [busy * 100, 100] | min }}%"></span></span> {{ busy | pct }}</td></tr>
+    {% endfor %}
+  </table>
+  <dl>
+    <dt>ISK per batch</dt><dd>{{ schedule.cash_per_batch | isk(0) }}</dd>
+    <dt>Peak ISK tied up</dt><dd>{{ schedule.peak_capital | isk(0) }} <span class="muted">({{ schedule.peak_batches }} batch{{ 'es' if schedule.peak_batches != 1 }} out at once:
+      building for {{ st.lead | duration }}, then up to {{ (schedule.sell_seconds) | duration }} to sell)</span></dd>
+    {% if planned.profit_cash is not none %}<dt>Profit per batch</dt><dd class="{{ 'pos' if planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>{% endif %}
+  </dl>
+  {% if schedule.no_history %}<p class="muted">{{ schedule.no_history | length }} item{{ 's' if schedule.no_history | length > 1 }} have no market history yet, so no
+    time to sell is counted for them and the peak may be low. Fetch history on the Data page.</p>{% endif %}
+  <p class="muted">Each job waits for all the jobs making its inputs, so batch times are a little long.
+    Slot counts and the cycle are in Settings.</p>
+</section>
+{% endif %}
+
 {% if p.inventions %}
 <section class="panel">
   <h2>Invention</h2>

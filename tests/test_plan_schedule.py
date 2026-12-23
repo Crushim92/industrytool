@@ -80,3 +80,19 @@ def test_plan_jobs_schedule() -> None:
     # The T2 build (200) waits for both.
     assert state.lead == 300 + 900 + 200
     assert state.keeps_up
+
+
+def test_schedule_plan_peak_capital() -> None:
+    from industrytool.catalog.planning import PlannedProject
+    from industrytool.catalog.scheduling import schedule_plan
+    from industrytool.catalog.settings import SlotSettings
+
+    planned = PlannedProject(plan=PLAN, sales=(), notes=())
+    slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1))
+    # A batch every day, each out for 1400 s of jobs plus 2 days to sell: 3 out at once.
+    result = schedule_plan(planned, slots, {T2: D(2), COMPONENT: None})
+    assert result.sell_seconds == 2 * 86400
+    assert result.peak_batches == 3
+    assert result.peak_capital == planned.cash_cost * 3
+    assert result.no_history == (COMPONENT,)
+    assert result.work_days[SlotKind.REACTION] == D(1000) / 86400

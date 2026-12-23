@@ -164,6 +164,7 @@ class SteadyState:
     cycle: Decimal  # seconds between batches
     batches: int
     schedule: Schedule
+    work: Mapping[SlotKind, Decimal]  # per kind: seconds of jobs in one batch
     # Per kind: the batch's job seconds / (slots x cycle). Above 1, the slots can't keep up.
     load: Mapping[SlotKind, Decimal]
     # Per kind: share of slot time busy during the last full cycle measured.
@@ -230,7 +231,7 @@ def steady_state(
     # A batch with nothing placed (no slots for it) counts as taking no time;
     # keeps_up is false for it anyway, through ``unscheduled``.
     batch_seconds = tuple(finish.get(n, cycle * n) - cycle * n for n in range(batches))
-    return SteadyState(cycle, batches, result, load, busy, batch_seconds)
+    return SteadyState(cycle, batches, result, dict(work), load, busy, batch_seconds)
 
 
 def peak_overlap(intervals: Sequence[tuple[Decimal, Decimal]]) -> int:

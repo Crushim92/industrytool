@@ -32,6 +32,7 @@ from industrytool.catalog.planning import (
     ProjectItem,
     decryptor_options,
 )
+from industrytool.catalog.scheduling import schedule_plan
 from industrytool.catalog.settings import (
     INPUT_MODES,
     MAX_RUNS,
@@ -643,6 +644,7 @@ def create_app(
             if planned is None and not error:
                 error = "Load static data and prices first (see Data)."
         catalog = state.catalog()
+        sell_days = _sell_days(planned, catalog) if planned and catalog else {}
         return render(
             request,
             "plan.html",
@@ -671,7 +673,8 @@ def create_app(
             multibuy=_multibuy(planned) if planned else {},
             combined=_combined_purchases(planned) if planned else [],
             depth=_depth_rows(planned) if planned else [],
-            sell_days=_sell_days(planned, catalog) if planned and catalog else {},
+            sell_days=sell_days,
+            schedule=schedule_plan(planned, state.settings.slots, sell_days) if planned else None,
         )
 
     # -- settings ------------------------------------------------------------------------

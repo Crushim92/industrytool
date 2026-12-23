@@ -644,3 +644,19 @@ def test_real_plans_convert_to_jobs(tmp_path: Path) -> None:
     assert len(science) == inv.attempts + 1  # the attempts and one copy job
     assert sum(j.seconds for j in science) == inv.seconds
     assert any(j.kind == "reaction" for j in jobs)
+
+
+def test_plan_page_schedule(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "20"})
+    page = text(client.get("/plan").text)
+    assert "Schedule: this project every 7d" in page
+    assert "Your slots keep up" in page and "Peak ISK tied up" in page
+
+    settings = state.settings.model_copy(deep=True)
+    settings.slots.science = 0
+    state.save_settings(settings)
+    state.prices = PRICES  # saving settings reloads prices from the (empty) store
+    page = text(client.get("/plan").text)
+    assert "have no slot of their kind" in page and "no slots" in page
