@@ -53,6 +53,8 @@ Open http://127.0.0.1:8000. Before trusting the numbers:
    station, which can't run reactions.
 2. **Items:** use **Refresh prices** when the price age shown at the top turns amber or red (1 h / 6 h old).
 3. **Data:** shows the SDE release and the age of each data set, and checks for SDE updates.
+   **Fetch history** there fills the Sold/day column (units sold per day, from ESI market history)
+   for the most promising items. It runs in the background within CCP's rate limit.
 
 Data is stored in `data/`, and your config in `config/config.yaml`. Neither is committed.
 

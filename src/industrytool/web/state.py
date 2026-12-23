@@ -11,7 +11,9 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -25,6 +27,7 @@ from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
 from industrytool.market.data import MarketStore
+from industrytool.market.history import RateLimiter, fetch_history
 from industrytool.sde import SdeSync
 from industrytool.stock.parse import ParsedStock, parse_stock
 from industrytool.store import connect
@@ -75,6 +78,7 @@ class Row:
     reaction_days: Decimal | None = None
     science_days: Decimal | None = None  # copying and invention
     lead_days: Decimal | None = None
+    units_per_day: Decimal | None = None  # sold in the hub's region; None = not fetched
 
     @property
     def mostly_excess(self) -> bool:
@@ -134,6 +138,7 @@ class AppState:
         self.jobs: dict[str, JobStatus] = {
             "evaluate": JobStatus(),
             "prices": JobStatus(),
+            "history": JobStatus(),
             "sde": JobStatus(),
         }
         self._stop = threading.Event()
@@ -234,6 +239,9 @@ class AppState:
     def start_price_refresh(self) -> bool:
         return self._run("prices", "Fetching prices, cost indices and orders", self._refresh)
 
+    def start_history_fetch(self) -> bool:
+        return self._run("history", "Fetching market history", self._fetch_history)
+
     def start_sde_update(self) -> bool:
         return self._run("sde", "Checking for a new SDE release", self._sde_update)
 
@@ -257,6 +265,46 @@ class AppState:
             esi.close()
             cache.close()
         self.load_prices()
+        self.start_evaluate()
+
+    def _fetch_history(self) -> None:
+        """Fetch history for the most promising items, then re-cost with it."""
+        cfg = self.config.history
+        region = self.settings.market.region_id
+        store = self._market_store()
+        with self.lock:
+            rows = list(self.results.rows)
+            favorites = set(self.settings.favorites)
+        queue = history_queue(
+            rows,
+            favorites,
+            store.history_fetched_at(region),
+            now=time.time(),
+            max_age_seconds=cfg.max_age_hours * 3600,
+            limit=cfg.types_per_run,
+        )
+        job = self.jobs["history"]
+        job.total = len(queue)
+
+        def progress(done: int, total: int) -> None:
+            job.done = done
+
+        cache = HttpCache(self.db_path.with_name("http_cache.sqlite3"))
+        esi = EsiClient(self.config.esi, cache)
+        try:
+            fetch_history(
+                esi,
+                store,
+                region,
+                queue,
+                RateLimiter(cfg.requests_per_minute),
+                today=lambda: datetime.now(UTC).date(),
+                progress=progress,
+            )
+        finally:
+            esi.close()
+            cache.close()
+        self.load_prices()  # carries the new units per day
         self.start_evaluate()
 
     def _sde_update(self) -> None:
@@ -482,8 +530,36 @@ def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
         average_price=info.item.type_id in catalog.sell_from_average,
         excess=ev.excess,
         custom_runs=catalog.settings.runs.get(info.item.type_id, 1) != 1,
+        units_per_day=catalog.prices.units_per_day.get(info.item.type_id),
         manufacturing_days=slots.manufacturing / DAY,
         reaction_days=slots.reaction / DAY,
         science_days=slots.science / DAY,
         lead_days=slots.lead / DAY,
     )
+
+
+def history_queue(
+    rows: Sequence[Row],
+    favorites: Collection[int],
+    fetched_at: Mapping[int, float],
+    *,
+    now: float,
+    max_age_seconds: float,
+    limit: int,
+) -> list[int]:
+    """Items to fetch market history for, most useful first, at most ``limit``.
+
+    Only items with sell orders at the hub (others have no market to ask
+    about, and each refusal counts against ESI's error limit). Favorites
+    come first, then profitable items by ISK per slot-day. Items fetched less
+    than ``max_age_seconds`` ago are skipped.
+    """
+
+    def fresh(type_id: int) -> bool:
+        return now - fetched_at.get(type_id, float("-inf")) < max_age_seconds
+
+    candidates = [r for r in rows if r.on_market and not fresh(r.type_id)]
+    picked = [r for r in candidates if r.type_id in favorites]
+    profitable = [r for r in candidates if r.type_id not in favorites and r.profit and r.profit > 0]
+    profitable.sort(key=lambda r: r.isk_per_slot_day or Decimal(0), reverse=True)
+    return [r.type_id for r in [*picked, *profitable][:limit]]

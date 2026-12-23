@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal as D
 from pathlib import Path
 from urllib.parse import urlencode
 
+import pytest
 from fastapi.testclient import TestClient
 from starlette.datastructures import QueryParams
 
@@ -493,3 +495,50 @@ def test_rows_carry_slot_days_and_lead_time(tmp_path: Path) -> None:
 
     page = client.get("/?min_market=0&sort=isk_per_slot_day").text
     assert ">ISK/slot-day" in page and ">Lead time" in page and ">ROI/day" in page
+
+
+def test_history_fetch_asks_for_items_on_sale_and_stores_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from industrytool.market.history import HistoryReport, HistoryStats
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    # Two profitable items have sell orders at the hub; history is only asked for those.
+    state.prices = replace(PRICES, sell_volume={fx.MOD_T2: 50, fx.SHIP: 5})
+    state._evaluate_all()
+    assert "Fetch history" in client.get("/data").text
+
+    asked: list[int] = []
+
+    def fake_fetch(esi, sink, region_id, type_ids, limiter, **kw):  # type: ignore[no-untyped-def]
+        asked.extend(type_ids)
+        for t in type_ids:
+            sink.save_history(region_id, HistoryStats(t, D(42), D(40), None, 30), 1.0)
+        return HistoryReport(len(type_ids), ())
+
+    monkeypatch.setattr("industrytool.web.state.fetch_history", fake_fetch)
+    monkeypatch.setattr(state, "load_prices", lambda: None)  # keep the test's prices
+    monkeypatch.setattr(state, "start_evaluate", lambda: None)
+    state._fetch_history()
+
+    assert asked == [fx.MOD_T2, fx.SHIP]  # best ISK/slot-day first
+    stored = state._market_store().history(state.settings.market.region_id)
+    assert {t: h.units_per_day for t, h in stored.items()} == {fx.MOD_T2: 42, fx.SHIP: 42}
+    assert "Items with history</dt><dd>2" in client.get("/data").text
+
+
+def test_sold_per_day_column(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state.prices = replace(PRICES, units_per_day={fx.MOD_T2: D("12.5")})
+    state._evaluate_all()
+    rows = {r.type_id: r for r in state.results.rows}
+    assert rows[fx.MOD_T2].units_per_day == D("12.5")
+    assert rows[fx.SHIP].units_per_day is None  # not fetched
+    page = client.get("/?min_market=0&sort=units_per_day").text
+    assert ">Sold/day" in page and ">12.5<" in page

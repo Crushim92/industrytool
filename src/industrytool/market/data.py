@@ -26,6 +26,7 @@ from industrytool.catalog.catalog import Prices
 from industrytool.catalog.settings import MarketSettingsModel, PriceSide
 from industrytool.engine.types import Activity
 from industrytool.esi import EsiClient
+from industrytool.market.history import HistoryStats
 from industrytool.store import migrate
 from industrytool.store.schema import APP_MIGRATIONS
 
@@ -170,6 +171,9 @@ class MarketStore:
                 sell[type_id] = Decimal(sides[market.output_price])
         fetched = self.fetched_at()
         as_of = min(fetched.values()) if fetched else None
+        units_per_day = {
+            s.type_id: s.units_per_day for s in self.history(market.region_id).values()
+        }
         return Prices(
             buy=buy,
             sell=sell,
@@ -178,7 +182,41 @@ class MarketStore:
             cost_indices=indices,
             as_of=as_of,
             sell_volume=sell_volume,
+            units_per_day=units_per_day,
         )
+
+    # -- market history (fetch times kept per item, not in fetch_log: see history.py) --
+
+    def save_history(self, region_id: int, stats: HistoryStats, fetched_at: float) -> None:
+        self._db.execute(  # one statement: autocommitted (connections use autocommit)
+            "INSERT OR REPLACE INTO market_history VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                region_id,
+                stats.type_id,
+                str(stats.units_per_day),
+                str(stats.recent_units_per_day),
+                None if stats.average_price is None else str(stats.average_price),
+                stats.days_traded,
+                fetched_at,
+            ),
+        )
+
+    def history(self, region_id: int) -> dict[int, HistoryStats]:
+        rows = self._db.execute(
+            "SELECT type_id, units_per_day, recent_units_per_day, average_price, days_traded "
+            "FROM market_history WHERE region_id = ?",
+            (region_id,),
+        )
+        return {
+            t: HistoryStats(t, Decimal(u), Decimal(r), None if a is None else Decimal(a), d)
+            for t, u, r, a, d in rows
+        }
+
+    def history_fetched_at(self, region_id: int) -> dict[int, float]:
+        rows = self._db.execute(
+            "SELECT type_id, fetched_at FROM market_history WHERE region_id = ?", (region_id,)
+        )
+        return dict(rows.fetchall())
 
 
 @dataclass

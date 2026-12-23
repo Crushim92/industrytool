@@ -28,4 +28,19 @@
   {% if jobs.prices.error %}<p class="error">Last refresh failed: {{ jobs.prices.error }}</p>{% endif %}
   <p class="muted">Data that ESI says has not expired yet is served from cache, as CCP requires.</p>
 </section>
+
+<section class="panel">
+  <h2>Market history (ESI)</h2>
+  <dl>
+    <dt>Items with history</dt><dd>{{ '{:,}'.format(history_count) }}{% if history_oldest %}, oldest fetched {{ history_oldest | age }}{% endif %}</dd>
+  </dl>
+  <p class="muted">Units sold per day in the hub's region, averaged over 30 days, for the Sold/day column.
+    Each run fetches up to {{ state.config.history.types_per_run }} items that have sell orders at the hub:
+    favorites first, then profitable items by ISK/slot-day, skipping any fetched in the last
+    {{ state.config.history.max_age_hours | int }} hours. ESI allows 100 history requests a minute, so this
+    runs at {{ state.config.history.requests_per_minute }} a minute in the background.</p>
+  <form method="post" action="/data/history" class="inline"><button {{ 'disabled' if jobs.history.running or not state.results.rows }}>Fetch history</button></form>
+  {% if not state.results.rows %}<span class="muted">Available once the item table has been costed.</span>{% endif %}
+  {% if jobs.history.error %}<p class="error">Last fetch failed: {{ jobs.history.error }}</p>{% endif %}
+</section>
 {% endblock %}

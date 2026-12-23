@@ -29,3 +29,10 @@ sde:
   tenant: "tranquility"
   check_interval_hours: 6
   timeout_seconds: 120
+
+history:
+  # Market history (units sold per day), fetched from the Data page.
+  # CCP allows 100 history requests a minute per IP, shared with anything else on it.
+  requests_per_minute: 80
+  types_per_run: 300     # most promising items first; 300 takes about 4 minutes
+  max_age_hours: 20      # ESI updates history daily; fresher items are skipped

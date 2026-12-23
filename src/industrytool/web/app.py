@@ -61,6 +61,7 @@ SORTABLE = {
     "tech",
     "seconds",
     "on_market",
+    "units_per_day",
     "runs",
     "quantity",
     "roi",
@@ -712,8 +713,21 @@ def create_app(
         sync = state.sde_sync()
         sde_state = sync.load_state()
         sync.close()
-        fetched = state._market_store().fetched_at()
-        return render(request, "data.html", sde=sde_state, fetched=fetched)
+        store = state._market_store()
+        history_times = store.history_fetched_at(state.settings.market.region_id)
+        return render(
+            request,
+            "data.html",
+            sde=sde_state,
+            fetched=store.fetched_at(),
+            history_count=len(history_times),
+            history_oldest=min(history_times.values(), default=None),
+        )
+
+    @app.post("/data/history")
+    def history_fetch() -> Response:
+        state.start_history_fetch()
+        return RedirectResponse("/data", status_code=303)
 
     @app.post("/data/sde-update")
     def sde_update() -> Response:

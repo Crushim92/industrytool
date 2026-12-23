@@ -48,12 +48,26 @@ class SdeConfig(BaseModel):
     timeout_seconds: float = Field(default=120, gt=0)
 
 
+class HistoryConfig(BaseModel):
+    """Fetching market history (units sold per day). See market/history.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # CCP's limit is 100 requests per minute per IP, shared with anything else on it.
+    requests_per_minute: int = Field(default=80, ge=1, le=100)
+    # Items fetched per run, most promising first; 300 takes about 4 minutes.
+    types_per_run: int = Field(default=300, ge=1)
+    # ESI updates history once a day; an item fetched more recently is skipped.
+    max_age_hours: float = Field(default=20, gt=0)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     esi: EsiConfig
     storage: StorageConfig = StorageConfig()
     sde: SdeConfig = SdeConfig()
+    history: HistoryConfig = HistoryConfig()
 
 
 def load_config(path: Path) -> Config:

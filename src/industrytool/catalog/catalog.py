@@ -54,6 +54,8 @@ class Prices:
     cost_indices: Mapping[int, Mapping[Activity, Decimal]]
     as_of: float | None = None
     sell_volume: Mapping[int, int] = field(default_factory=dict)  # units on sale at the hub
+    # Units sold per day in the hub's region (market history), where fetched.
+    units_per_day: Mapping[int, Decimal] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

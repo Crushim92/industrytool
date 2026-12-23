@@ -85,6 +85,7 @@
     {{ col('name', 'Name') }}
     {{ col('seconds', 'Duration', 'num') }}
     {{ col('on_market', 'On market', 'num') }}
+    {{ col('units_per_day', 'Sold/day', 'num', 'Units sold per day in the region over the last 30 days. Fetched on the Data page; blank = not fetched yet.') }}
     {{ col('runs', 'Runs', 'num') }}
     {{ col('quantity', 'Qty', 'num') }}
     {{ col('roi', 'ROI', 'num') }}
@@ -130,6 +131,7 @@
       </td>
       <td class="num">{{ r.seconds | duration }}</td>
       <td class="num">{{ '{:,}'.format(r.on_market) if r.on_market is not none }}</td>
+      <td class="num">{{ r.units_per_day | isk(1) }}</td>
       <td class="num">{% if r.runs %}
         <form method="post" action="/item/{{ r.type_id }}/runs" class="inline runs-form">
           <input type="hidden" name="back" value="{{ query }}">

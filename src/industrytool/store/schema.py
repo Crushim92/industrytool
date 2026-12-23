@@ -53,4 +53,14 @@ APP_MIGRATIONS = (
             PRIMARY KEY (project_id, type_id)) WITHOUT ROWID;
         """,
     ),
+    Migration(
+        5,
+        """
+        CREATE TABLE market_history (
+            region_id INTEGER NOT NULL, type_id INTEGER NOT NULL,
+            units_per_day TEXT NOT NULL, recent_units_per_day TEXT NOT NULL,
+            average_price TEXT, days_traded INTEGER NOT NULL, fetched_at REAL NOT NULL,
+            PRIMARY KEY (region_id, type_id)) WITHOUT ROWID;
+        """,
+    ),
 )
