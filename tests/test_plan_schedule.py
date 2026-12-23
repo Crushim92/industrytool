@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from decimal import Decimal as D
 
+import pytest
+
 from industrytool.engine.plan import InventionStep, ProductionPlan, Step
-from industrytool.engine.plan_schedule import plan_jobs
+from industrytool.engine.plan_schedule import job_count, plan_jobs
 from industrytool.engine.schedule import SlotKind, steady_state
 from industrytool.engine.types import Item
 
@@ -46,15 +48,28 @@ PLAN = plan(
 
 def test_jobs_per_step_and_their_order() -> None:
     jobs = {j.key: j for j in plan_jobs(PLAN)}
-    assert set(jobs) == {
+    slot_jobs = {k for k, j in jobs.items() if j.kind is not None}
+    assert slot_jobs == {
         "copy:30", "invent:30:0", "invent:30:1", "invent:30:2",
         "reaction:10:0", "reaction:10:1", "manufacturing:20:0", "manufacturing:30:0",
     }  # fmt: skip
     assert jobs["reaction:10:0"].after == ()  # minerals are bought: nothing to wait for
     assert jobs["reaction:10:1"].kind == SlotKind.REACTION
-    assert jobs["manufacturing:20:0"].after == ("reaction:10:0", "reaction:10:1")
-    t2 = jobs["manufacturing:30:0"]
-    assert set(t2.after) == {"manufacturing:20:0", "invent:30:0", "invent:30:1", "invent:30:2"}
+    # Each step waits on one milestone per input, which waits on all of that input's jobs.
+    assert jobs["done:10"].after == ("reaction:10:0", "reaction:10:1")
+    assert jobs["manufacturing:20:0"].after == ("done:10",)
+    assert set(jobs["manufacturing:30:0"].after) == {"done:20", "invented:30"}
+    assert jobs["invented:30"].after == ("invent:30:0", "invent:30:1", "invent:30:2")
+    assert job_count(PLAN) == len(slot_jobs)
+
+
+def test_links_grow_linearly() -> None:
+    many = plan(
+        step(REACTION, "reaction", (1,) * 500, (MINERAL,)),
+        step(COMPONENT, "manufacturing", (1,) * 500, (REACTION,)),
+    )
+    links = sum(len(j.after) for j in plan_jobs(many))
+    assert links == 500 + 500 + 500  # milestones, plus one link per component job
 
 
 def test_invention_jobs() -> None:
@@ -96,3 +111,14 @@ def test_schedule_plan_peak_capital() -> None:
     assert result.peak_capital == planned.cash_cost * 3
     assert result.no_history == (COMPONENT,)
     assert result.work_days[SlotKind.REACTION] == D(1000) / 86400
+
+
+def test_schedule_plan_refuses_too_many_jobs() -> None:
+    from industrytool.catalog.planning import PlannedProject
+    from industrytool.catalog.scheduling import MAX_JOBS, TooManyJobs, schedule_plan
+    from industrytool.catalog.settings import SlotSettings
+
+    huge = InventionStep(**{**INVENTION.__dict__, "attempts": MAX_JOBS, "seconds": D(MAX_JOBS)})
+    planned = PlannedProject(plan=plan(inventions=(huge,)), sales=(), notes=())
+    with pytest.raises(TooManyJobs, match="10,001 jobs"):  # the attempts and one copy job
+        schedule_plan(planned, SlotSettings(), {})

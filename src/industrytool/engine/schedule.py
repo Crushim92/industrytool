@@ -31,8 +31,14 @@ class SlotKind(StrEnum):
 
 @dataclass(frozen=True)
 class Job:
+    """One job; with kind None, a milestone: done the moment its jobs are, no slot.
+
+    Milestones keep dependencies linear: a step with many jobs waits on one
+    milestone per input instead of on every job of every input.
+    """
+
     key: str  # unique within one schedule
-    kind: SlotKind
+    kind: SlotKind | None
     seconds: Decimal
     after: tuple[str, ...] = ()  # keys of jobs that must finish first
     release: Decimal = Decimal(0)  # earliest start
@@ -52,6 +58,7 @@ class Placed:
 class Schedule:
     placed: tuple[Placed, ...]
     unscheduled: tuple[Job, ...]  # no slot of their kind, or waiting on those
+    reached: frozenset[str] = frozenset()  # milestones that were reached
 
 
 def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
@@ -89,6 +96,8 @@ def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
         job = by_key[key]
         if job.release > now:
             heapq.heappush(pending, (job.release, key))
+        elif job.kind is None:
+            heapq.heappush(finishing, (now, key))  # a milestone: done now
         else:
             heapq.heappush(ready[job.kind], (job.batch, -tails[key], key))
 
@@ -127,10 +136,11 @@ def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
             break
         now = min(later)
 
-    started = {p.job.key for p in placed}
-    unscheduled = tuple(j for j in jobs if j.key not in started)
-    placed.sort(key=lambda p: (p.start, p.job.kind, p.slot))
-    return Schedule(tuple(placed), unscheduled)
+    done = {p.job.key for p in placed} | set(done_at)
+    unscheduled = tuple(j for j in jobs if j.key not in done)
+    placed.sort(key=lambda p: (p.start, str(p.job.kind), p.slot))
+    reached = frozenset(k for k in done_at if by_key[k].kind is None)
+    return Schedule(tuple(placed), unscheduled, reached)
 
 
 def _tails(jobs: Sequence[Job], dependents: Mapping[str, list[str]]) -> dict[str, Decimal]:
@@ -211,7 +221,8 @@ def steady_state(
 
     work: dict[SlotKind, Decimal] = defaultdict(Decimal)
     for job in batch:
-        work[job.kind] += job.seconds
+        if job.kind is not None:  # milestones take no slot time
+            work[job.kind] += job.seconds
     load = {
         kind: (seconds / (slots.get(kind, 0) * cycle) if slots.get(kind) else Decimal("Infinity"))
         for kind, seconds in work.items()
@@ -221,7 +232,7 @@ def steady_state(
     busy_seconds: dict[SlotKind, Decimal] = defaultdict(Decimal)
     for p in result.placed:
         overlap = min(p.end, end) - max(p.start, start)
-        if overlap > 0:
+        if overlap > 0 and p.job.kind is not None:  # only slot jobs are placed anyway
             busy_seconds[p.job.kind] += overlap
     busy = {kind: busy_seconds[kind] / (count * cycle) for kind, count in slots.items() if count}
 

@@ -118,3 +118,18 @@ def test_peak_overlap() -> None:
     assert peak_overlap([]) == 0
     assert peak_overlap([(D(0), D(10)), (D(5), D(15)), (D(10), D(20))]) == 2
     assert peak_overlap([(D(0), D(10)), (D(10), D(20))]) == 1  # one ends as the next starts
+
+
+def test_milestones_take_no_slot() -> None:
+    jobs = [
+        job("a", M, 10),
+        job("b", M, 20),
+        Job("ab done", None, D(0), ("a", "b")),
+        job("next", R, 5, "ab done"),
+    ]
+    result = schedule(jobs, {M: 2, R: 1})
+    assert not result.unscheduled
+    assert result.reached == {"ab done"}
+    times = {p.job.key: (int(p.start), int(p.end)) for p in result.placed}
+    assert "ab done" not in times
+    assert times["next"] == (20, 25)

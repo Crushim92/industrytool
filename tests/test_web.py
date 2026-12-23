@@ -660,3 +660,12 @@ def test_plan_page_schedule(tmp_path: Path) -> None:
     state.prices = PRICES  # saving settings reloads prices from the (empty) store
     page = text(client.get("/plan").text)
     assert "have no slot of their kind" in page and "no slots" in page
+
+
+def test_plan_page_with_too_many_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = make_client(tmp_path)
+    monkeypatch.setattr("industrytool.catalog.scheduling.MAX_JOBS", 1)
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "20"})
+    page = text(client.get("/plan").text)
+    assert "Not scheduled:" in page and "Plan fewer units" in page
+    assert "To buy" in page  # the rest of the plan still shows

@@ -19,10 +19,23 @@ from decimal import Decimal
 
 from industrytool.catalog.planning import PlannedProject
 from industrytool.catalog.settings import SlotSettings
-from industrytool.engine.plan_schedule import plan_jobs
+from industrytool.engine.plan_schedule import job_count, plan_jobs
 from industrytool.engine.schedule import SlotKind, SteadyState, peak_overlap, steady_state
 
 DAY = Decimal(86400)
+# Most slot jobs one batch may have. A real week on ~90 slots is a few thousand at
+# most; past this the page would take seconds to simulate (4 batches are placed).
+MAX_JOBS = 10_000
+
+
+class TooManyJobs(ValueError):
+    """The plan has more jobs than MAX_JOBS, so it isn't scheduled."""
+
+    def __init__(self, jobs: int) -> None:
+        super().__init__(
+            f"{jobs:,} jobs per batch is more than the {MAX_JOBS:,} that can be scheduled"
+        )
+        self.jobs = jobs
 
 
 @dataclass(frozen=True)
@@ -52,6 +65,9 @@ def schedule_plan(
         SlotKind.REACTION: slots.reaction,
         SlotKind.SCIENCE: slots.science,
     }
+    jobs = job_count(planned.plan)
+    if jobs > MAX_JOBS:
+        raise TooManyJobs(jobs)  # checked before any job is made
     cycle = slots.cycle_days * DAY
     steady = steady_state(plan_jobs(planned.plan), counts, cycle)
     known = [d for d in sell_days.values() if d is not None]

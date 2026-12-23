@@ -112,6 +112,12 @@
   <p class="muted">Costs are for the project as a whole: shared jobs and stock can't be split between items exactly.</p>
 </section>
 
+{% if schedule_error %}
+<section class="panel">
+  <h2>Schedule</h2>
+  <div class="notice error">Not scheduled: {{ schedule_error }}. Plan fewer units.</div>
+</section>
+{% endif %}
 {% if schedule %}
 {% set st = schedule.steady %}
 <section class="panel">

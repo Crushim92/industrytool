@@ -32,7 +32,7 @@ from industrytool.catalog.planning import (
     ProjectItem,
     decryptor_options,
 )
-from industrytool.catalog.scheduling import schedule_plan
+from industrytool.catalog.scheduling import TooManyJobs, schedule_plan
 from industrytool.catalog.settings import (
     INPUT_MODES,
     MAX_RUNS,
@@ -645,6 +645,12 @@ def create_app(
                 error = "Load static data and prices first (see Data)."
         catalog = state.catalog()
         sell_days = _sell_days(planned, catalog) if planned and catalog else {}
+        schedule, schedule_error = None, ""
+        if planned is not None:
+            try:
+                schedule = schedule_plan(planned, state.settings.slots, sell_days)
+            except TooManyJobs as exc:
+                schedule_error = str(exc)
         return render(
             request,
             "plan.html",
@@ -674,7 +680,8 @@ def create_app(
             combined=_combined_purchases(planned) if planned else [],
             depth=_depth_rows(planned) if planned else [],
             sell_days=sell_days,
-            schedule=schedule_plan(planned, state.settings.slots, sell_days) if planned else None,
+            schedule=schedule,
+            schedule_error=schedule_error,
         )
 
     # -- settings ------------------------------------------------------------------------
