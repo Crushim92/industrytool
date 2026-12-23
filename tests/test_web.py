@@ -269,6 +269,9 @@ def test_min_on_market_filter() -> None:
 
 def test_items_page_counts_rows_hidden_as_thin(tmp_path: Path) -> None:
     client = make_client(tmp_path)
+    # Cost the rows first: the page otherwise starts it in the background, and the
+    # page could render before any row exists (this test used to fail at random).
+    client.app.state.app_state._evaluate_all()  # type: ignore[attr-defined]
     page = client.get("/?min_market=999999").text
     assert "hidden with fewer than 999999 on market" in page
     assert 'name="min_market" min="0" value="999999"' in page
