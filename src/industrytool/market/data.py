@@ -24,6 +24,7 @@ from typing import Any
 
 from industrytool.catalog.catalog import Prices
 from industrytool.catalog.settings import MarketSettingsModel, PriceSide
+from industrytool.engine.depth import Level
 from industrytool.engine.types import Activity
 from industrytool.esi import EsiClient
 from industrytool.market.history import HistoryStats
@@ -46,9 +47,6 @@ REGION_WIDE = 0  # location_id used for a whole-region summary
 # Cheapest sell price levels kept per item and location, for walking the book
 # when buying (engine/depth.py). Past these, a purchase is priced at the last one.
 SELL_LEVELS_KEPT = 100
-
-# One price level of the order book: price, and units on sale at that price.
-Level = tuple[Decimal, int]
 
 
 def _dec(value: Any) -> Decimal:

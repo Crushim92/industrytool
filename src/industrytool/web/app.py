@@ -44,6 +44,7 @@ from industrytool.catalog.settings import (
 )
 from industrytool.config import Config
 from industrytool.engine.build import Decision
+from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.types import Activity
 from industrytool.store.project_store import Project, ProjectStore
@@ -666,6 +667,7 @@ def create_app(
             products=sorted({e.info.item.name for e in catalog.entries()}) if catalog else [],
             multibuy=_multibuy(planned) if planned else {},
             combined=_combined_purchases(planned) if planned else [],
+            depth=_depth_rows(planned) if planned else [],
         )
 
     # -- settings ------------------------------------------------------------------------
@@ -758,6 +760,14 @@ def _multibuy(planned: PlannedProject) -> dict[str, str]:
     for line in planned.plan.purchases:
         by_site[line.site].append(f"{line.item.name} {line.quantity}")
     return {site: "\n".join(lines) for site, lines in by_site.items()}
+
+
+def _depth_rows(planned: PlannedProject) -> list[tuple[str, Walk]]:
+    """(item name, walk) for purchases the order depth makes dearer, dearest first."""
+    names = {line.item.type_id: line.item.name for line in planned.plan.purchases}
+    walks = [w for w in planned.depth if w.extra > 0 or w.short]
+    walks.sort(key=lambda w: w.extra, reverse=True)
+    return [(names[w.type_id], w) for w in walks]
 
 
 def _combined_purchases(planned: PlannedProject) -> list[tuple[str, int, Decimal | None]]:

@@ -8,11 +8,14 @@ Pass a catalog made with ``assume_owned=True`` so nothing is "not owned".
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from industrytool.catalog.catalog import Catalog, InventionChoice
 from industrytool.engine.build import Decision, Node, TreeBuilder
+from industrytool.engine.depth import Level, Walk, walk_purchases
 from industrytool.engine.evaluate import sale_costs
 from industrytool.engine.invention import NO_DECRYPTOR, Decryptor
 from industrytool.engine.plan import (
@@ -57,6 +60,18 @@ class PlannedProject:
     sales: tuple[ItemSale, ...]
     notes: tuple[str, ...]
     shipping_in: Decimal = Decimal(0)  # hauling the purchases to the build sites
+    # Purchases priced again by walking the sell orders (see with_depth); () = not done.
+    depth: tuple[Walk, ...] = ()
+
+    @property
+    def depth_extra(self) -> Decimal:
+        """What buying the whole quantity adds over the cheapest price."""
+        return sum((w.extra for w in self.depth), Decimal(0))
+
+    @property
+    def cash_cost(self) -> Decimal:
+        """ISK to spend: the plan's purchases and job fees, plus order depth."""
+        return self.plan.cash_cost + self.depth_extra
 
     @property
     def revenue(self) -> Decimal | None:
@@ -74,13 +89,35 @@ class PlannedProject:
         revenue = self.revenue
         if revenue is None:
             return None
-        return revenue - self.fees - self.shipping_in - self.plan.cash_cost
+        return revenue - self.fees - self.shipping_in - self.cash_cost
 
     @property
     def profit(self) -> Decimal | None:
         """Profit with the stock used valued at what it would cost to buy now."""
         cash = self.profit_cash
         return None if cash is None else cash - self.plan.stock_value
+
+
+def with_depth(
+    planned: PlannedProject,
+    levels: Mapping[int, Sequence[Level]],
+    *,
+    skip: Collection[int] = (),
+) -> PlannedProject:
+    """``planned`` with each purchase priced by walking the sell orders.
+
+    Quantities are summed over sites (it's all bought at the hub at once).
+    ``skip`` lists items whose price doesn't come from sell orders.
+    """
+    quantities: Counter[int] = Counter()
+    prices: dict[int, Decimal] = {}
+    for line in planned.plan.purchases:
+        type_id = line.item.type_id
+        if type_id in skip or line.unit_price is None:
+            continue
+        quantities[type_id] += line.quantity
+        prices[type_id] = line.unit_price
+    return replace(planned, depth=walk_purchases(quantities, prices, levels))
 
 
 def plan_project(

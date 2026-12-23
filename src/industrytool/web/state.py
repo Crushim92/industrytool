@@ -18,8 +18,8 @@ from decimal import Decimal
 from pathlib import Path
 
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
-from industrytool.catalog.planning import PlannedProject, plan_project
-from industrytool.catalog.settings import MAX_RUNS, Settings
+from industrytool.catalog.planning import PlannedProject, plan_project, with_depth
+from industrytool.catalog.settings import MAX_RUNS, PriceSide, Settings
 from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Flag
@@ -423,7 +423,7 @@ class AppState:
         stock = self.stock()
         sites = self.stock_sites() if project.sites is None else project.sites
         chosen = {s: stock.get(s, {}) for s in sites}
-        return plan_project(
+        planned = plan_project(
             catalog,
             project.items,
             chosen,
@@ -431,6 +431,17 @@ class AppState:
             confidence=project.confidence / 100,
             max_job_seconds=catalog.settings.max_job_days * 86400 or None,
         )
+        return self._with_depth(planned, catalog.settings)
+
+    def _with_depth(self, planned: PlannedProject, settings: Settings) -> PlannedProject:
+        """Walk the sell orders for the purchases, when inputs are bought from them."""
+        market = settings.market
+        if market.input_price != PriceSide.SELL:
+            return planned  # buying through buy orders: you set the price, no book to walk
+        custom = set(market.custom_prices) if market.use_custom_prices else set()
+        wanted = {line.item.type_id for line in planned.plan.purchases} - custom
+        levels = self._market_store().sell_levels(market, wanted)
+        return with_depth(planned, levels, skip=custom)
 
     def row_quantity(self, type_id: int) -> int:
         """Units the item table shows for an item (its runs x units per run)."""

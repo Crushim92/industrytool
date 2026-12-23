@@ -85,9 +85,12 @@
 <section class="panel">
   <h2>Result</h2>
   {% if planned.notes %}<ul class="flags">{% for n in planned.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  {% set short = planned.depth | selectattr('short') | list %}
+  {% if short %}<div class="notice error">Not enough on sale at the hub for {{ short | length }} item{{ 's' if short | length > 1 }}
+    (see Order depth below); the missing units are priced at the dearest order.</div>{% endif %}
   {% if p.missing_prices %}<div class="notice error">{{ p.missing_prices | length }} items to buy have no price; the costs below leave them out.</div>{% endif %}
   <dl>
-    <dt>ISK to spend</dt><dd>{{ p.cash_cost | isk(0) }} <span class="muted">(purchases {{ p.purchase_cost | isk(0) }} + job fees {{ p.job_fees | isk(0) }})</span></dd>
+    <dt>ISK to spend</dt><dd>{{ planned.cash_cost | isk(0) }} <span class="muted">(purchases {{ p.purchase_cost | isk(0) }}{% if planned.depth_extra %} + order depth {{ planned.depth_extra | isk(0) }}{% endif %} + job fees {{ p.job_fees | isk(0) }})</span></dd>
     <dt>Stock used</dt><dd>{{ p.stock_value | isk(0) }} <span class="muted">at current prices</span></dd>
     {% if planned.revenue is not none %}
       <dt>Revenue</dt><dd>{{ planned.revenue | isk(0) }}</dd>
@@ -185,6 +188,20 @@
     <p class="muted">Nothing: your stock covers it all.</p>
   {% endif %}
 </section>
+
+{% if depth %}
+<section class="panel">
+  <h2>Order depth</h2>
+  <p class="muted">Buying these quantities empties the cheapest sell orders, so the rest comes from dearer ones.
+    The extra is included in ISK to spend and in profit. Build-or-buy choices still use the cheapest price.</p>
+  <table class="compact">
+    <tr><th>Item</th><th class="num">Quantity</th><th class="num">Cheapest</th><th class="num">Average paid</th><th class="num">Extra</th><th class="num">Short</th></tr>
+    {% for name, w in depth %}<tr><td>{{ name }}</td><td class="num">{{ '{:,}'.format(w.quantity) }}</td>
+      <td class="num">{{ (w.planned_cost / w.quantity) | isk }}</td><td class="num">{{ w.average_price | isk }}</td>
+      <td class="num neg">{{ w.extra | isk(0) }}</td><td class="num {{ 'neg' if w.short }}">{{ '{:,}'.format(w.short) if w.short }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}
 
 {% if p.stock_used %}
 <section class="panel">

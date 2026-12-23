@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.datastructures import QueryParams
 
 from industrytool.catalog.planning import MAX_UNITS
-from industrytool.catalog.settings import MAX_RUNS, Settings
+from industrytool.catalog.settings import MAX_RUNS, PriceSide, Settings
 from industrytool.config import Config, EsiConfig, StorageConfig
 from industrytool.sde.importer import ReleaseInfo, build_database
 from industrytool.web.app import create_app, filter_rows, request_refusal
@@ -542,3 +542,44 @@ def test_sold_per_day_column(tmp_path: Path) -> None:
     assert rows[fx.SHIP].units_per_day is None  # not fetched
     page = client.get("/?min_market=0&sort=units_per_day").text
     assert ">Sold/day" in page and ">12.5<" in page
+
+
+def test_plan_walks_the_sell_orders_for_purchases(tmp_path: Path) -> None:
+    from industrytool.store import connect
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "20"})
+    project = state.projects().current()
+    before = state.plan(project)
+    assert before.depth == ()  # no price levels stored yet
+    morphite = next(x for x in before.plan.purchases if x.item.type_id == fx.MORPHITE)
+    price = morphite.unit_price
+    assert morphite.quantity > 1
+
+    # Only one unit at the cheapest price; the rest costs double.
+    db = connect(state.db_path)
+    db.executemany(
+        "INSERT INTO sell_levels VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (10000002, fx.JITA_STATION, fx.MORPHITE, str(price), 1, 0),
+            (10000002, fx.JITA_STATION, fx.MORPHITE, str(price * 2), 10**6, 1),
+        ],
+    )
+    db.close()
+    after = state.plan(project)
+    extra = (morphite.quantity - 1) * price
+    assert after.depth_extra == extra
+    assert after.cash_cost == before.cash_cost + extra
+    assert after.profit_cash == before.profit_cash - extra
+
+    page = text(client.get("/plan").text)
+    assert "Order depth" in page and "Morphite" in page
+    assert f"order depth {extra:,.0f}" in page
+
+    # Inputs bought through buy orders: no book to walk.
+    settings = state.settings.model_copy(deep=True)
+    settings.market.input_price = PriceSide.BUY
+    state.save_settings(settings)
+    state.prices = PRICES  # saving market settings reloads prices from the (empty) store
+    assert state.plan(project).depth == ()
