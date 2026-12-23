@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Weekly · The Black Book{% endblock %}
+{% block body %}
+<section class="panel">
+  <h2>Weekly plan</h2>
+  <p class="muted">What to build every {{ settings.slots.cycle_days }} days on
+    {{ settings.slots.manufacturing }} manufacturing, {{ settings.slots.reaction }} reaction and
+    {{ settings.slots.science }} science slots, with at most {{ settings.weekly.capital | isk(0) }} ISK tied up,
+    at most {{ settings.weekly.max_item_share | pct }} of it in one item, and selling
+    {{ settings.market.market_share | pct }} of each item's daily sales. Change these in <a href="/settings">Settings</a>.</p>
+
+  {% if suggestion is none %}
+    <p class="muted">The item table hasn't been costed yet{% if jobs.evaluate.running %}: costing now, reload in a few seconds{% endif %}.</p>
+  {% else %}
+    {% set found = suggestion.candidates %}
+    <p class="muted">{{ found.chosen | length }} items to choose from.
+      {% if found.no_history %}{{ found.no_history }} profitable item{{ 's have' if found.no_history != 1 else ' has' }} no market history yet, so {{ 'they' if found.no_history != 1 else 'it' }} can't be sized:
+        <a href="/data">fetch history</a> to include them.{% endif %}
+      {% if found.flagged %}{{ found.flagged }} profitable item{{ 's are' if found.flagged != 1 else ' is' }} left out: flagged, or the blueprint isn't owned.{% endif %}</p>
+
+    {% if suggestion.fits %}
+      <div class="notice ok">Checked with the planner and scheduler: it fits{% if suggestion.rounds > 1 %} after {{ suggestion.rounds - 1 }} cut{{ 's' if suggestion.rounds > 2 }}{% endif %}.</div>
+    {% else %}
+      <div class="notice error">{{ suggestion.problem | capitalize }}{% if suggestion.planned %}, even after {{ suggestion.rounds }} rounds of cuts{% endif %}.</div>
+    {% endif %}
+  {% endif %}
+</section>
+
+{% if suggestion and suggestion.allocation.steps %}
+{% set alloc = suggestion.allocation %}
+{% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
+<section class="panel">
+  <h2>Builds per cycle</h2>
+  <div class="scroll"><table class="compact">
+    <tr><th>Item</th><th class="num">Units</th><th>Limited by</th><th class="num" title="Estimated: the item table's profit, scaled">Profit</th>
+      <th class="num" title="Manufacturing slot-days per cycle">Mfg days</th><th class="num" title="Reaction slot-days per cycle">Reaction days</th><th class="num" title="Science (copying and invention) slot-days per cycle">Science days</th>
+      <th class="num" title="Estimated: batches out at once over lead time and a cycle of selling">ISK tied up</th></tr>
+    {% for item in suggestion.items() %}
+      {% set c = by_id[item.type_id] %}{% set n = alloc.steps[item.type_id] %}
+      <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}</td>
+        <td>{{ alloc.limited_by.get(item.type_id, '') }}</td>
+        <td class="num pos">{{ (c.profit * n) | isk(0) }}</td>
+        <td class="num">{{ (c.work.get('manufacturing', 0) * n / 86400) | isk }}</td>
+        <td class="num">{{ (c.work.get('reaction', 0) * n / 86400) | isk }}</td>
+        <td class="num">{{ (c.work.get('science', 0) * n / 86400) | isk }}</td>
+        <td class="num">{{ (c.capital * n) | isk(0) }}</td></tr>
+    {% endfor %}
+    <tr class="total"><td colspan="3">Estimated total</td><td class="num">{{ alloc.profit | isk(0) }}</td>
+      <td class="num">{{ (alloc.work.get('manufacturing', 0) / 86400) | isk }}</td>
+      <td class="num">{{ (alloc.work.get('reaction', 0) / 86400) | isk }}</td>
+      <td class="num">{{ (alloc.work.get('science', 0) / 86400) | isk }}</td>
+      <td class="num">{{ alloc.capital | isk(0) }}</td></tr>
+  </table></div>
+  <p class="muted">"Limited by" is what stopped an item growing: its market, its share of the ISK, the ISK left, or a kind of slot.</p>
+
+  {% if suggestion.planned and suggestion.schedule %}
+    {% set planned = suggestion.planned %}{% set sched = suggestion.schedule %}
+    <h3>Checked with the planner and scheduler</h3>
+    <dl>
+      <dt>Profit per cycle</dt><dd class="{{ 'pos' if planned.profit_cash and planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>
+      <dt>ISK per cycle</dt><dd>{{ planned.cash_cost | isk(0) }}{% if planned.depth_extra %} <span class="muted">(incl. order depth {{ planned.depth_extra | isk(0) }})</span>{% endif %}</dd>
+      <dt>Peak ISK tied up</dt><dd>{{ sched.peak_capital | isk(0) }}</dd>
+      <dt>Batch time</dt><dd>{{ sched.steady.lead | duration }}</dd>
+      {% for kind, slots in sched.slots.items() %}
+        <dt>{{ kind.value | capitalize }} load</dt><dd class="{{ 'neg' if sched.steady.load.get(kind, 0) > 1 }}">{{ sched.steady.load.get(kind, 0) | pct }}</dd>
+      {% endfor %}
+    </dl>
+    <p class="muted">Pooled components, order depth and whole jobs make these differ from the estimates above.
+      Expected invention attempts, no stock used.</p>
+  {% endif %}
+
+  <form method="post" action="/weekly/send">
+    <button>Make this the standing weekly plan</button>
+    <span class="muted">Saves it as a project and opens it on the Plan page for the buy list and build order.</span>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

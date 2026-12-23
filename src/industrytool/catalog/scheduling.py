@@ -17,10 +17,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
+from industrytool.catalog.catalog import Prices
 from industrytool.catalog.planning import PlannedProject
 from industrytool.catalog.settings import SlotSettings
 from industrytool.engine.plan_schedule import job_count, plan_jobs
 from industrytool.engine.schedule import SlotKind, SteadyState, peak_overlap, steady_state
+from industrytool.market.history import days_to_sell
 
 DAY = Decimal(86400)
 # Most slot jobs one batch may have. A real week on ~90 slots is a few thousand at
@@ -36,6 +38,7 @@ class TooManyJobs(ValueError):
             f"{jobs:,} jobs per batch is more than the {MAX_JOBS:,} that can be scheduled"
         )
         self.jobs = jobs
+        self.limit = MAX_JOBS
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,17 @@ class PlanSchedule:
     def work_days(self) -> dict[SlotKind, Decimal]:
         """Slot-days of work per kind in one batch."""
         return {k: seconds / DAY for k, seconds in self.steady.work.items()}
+
+
+def sell_days(
+    planned: PlannedProject, prices: Prices | None, share: Decimal
+) -> dict[int, Decimal | None]:
+    """Days to sell each planned item at ``share`` of its daily sales (None: no history)."""
+    per_day = prices.units_per_day if prices else {}
+    return {
+        s.item.type_id: days_to_sell(s.units, per_day.get(s.item.type_id), share)
+        for s in planned.sales
+    }
 
 
 def schedule_plan(

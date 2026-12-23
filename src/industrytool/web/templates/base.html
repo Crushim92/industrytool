@@ -12,6 +12,7 @@
   <a href="/" class="brand" title="What everything really costs">The Black Book <span class="tagline">Black Omega Security</span></a>
   <nav>
     <a href="/" class="{{ 'active' if request.url.path == '/' }}">Items</a>
+    <a href="/weekly" class="{{ 'active' if request.url.path == '/weekly' }}">Weekly</a>
     <a href="/plan" class="{{ 'active' if request.url.path == '/plan' }}">Plan</a>
     <a href="/stock" class="{{ 'active' if request.url.path == '/stock' }}">Stock</a>
     <a href="/settings" class="{{ 'active' if request.url.path == '/settings' }}">Settings</a>

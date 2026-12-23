@@ -690,3 +690,67 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
         D(5_000_000_000), D("0.4"), 2,
     )  # fmt: skip
     assert weekly.standing_project == 7  # not on the form: kept
+
+
+def weekly_client(tmp_path: Path) -> TestClient:
+    """A client whose item table is costed, with market history for two items."""
+    from dataclasses import replace
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state.prices = replace(PRICES, units_per_day={fx.MOD_T2: D(50), fx.SHIP: D(20)})
+    state._evaluate_all()
+    return client
+
+
+def test_weekly_page_suggests_and_checks(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    page = text(client.get("/weekly").text)
+    assert "Builds per cycle" in page
+    assert "Damage Control II" in page and "Rifter" in page
+    assert "Checked with the planner and scheduler: it fits" in page
+    assert "Peak ISK tied up" in page
+    assert "profitable item has no market history" in page  # the third fixture row
+
+
+def test_weekly_suggestion_is_cut_until_it_fits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from industrytool.web import weekly
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    settings = state.settings.model_copy(deep=True)
+    full = weekly.suggest(state, settings, state.results.rows)
+    assert full.fits and full.rounds == 1 and full.schedule is not None
+    full_peak = full.schedule.peak_capital
+    # The check allows half the ISK the full plan ties up, but the estimate ignores
+    # the ISK limit, as if it had been far off: the first check fails and cuts.
+    settings.weekly.capital = full_peak / 2
+    real_limits = weekly.limits
+    monkeypatch.setattr(weekly, "limits", lambda s: replace(real_limits(s), capital=full_peak * 10))
+    cut = weekly.suggest(state, settings, state.results.rows)
+    assert cut.fits and cut.rounds > 1 and cut.schedule is not None
+    assert cut.schedule.peak_capital <= settings.weekly.capital
+    assert sum(cut.allocation.steps.values()) < sum(full.allocation.steps.values())
+
+
+def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    r = client.post("/weekly/send", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/plan?project=")
+    standing = state.settings.weekly.standing_project
+    project = state.projects().get(standing)
+    assert project.name.startswith("Weekly plan ")
+    assert {i.type_id for i in project.items} == {fx.MOD_T2, fx.SHIP}
+    assert project.confidence == 0
+
+
+def test_weekly_page_before_costing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    monkeypatch.setattr(state, "start_evaluate", lambda: False)  # stay uncosted
+    assert "hasn't been costed yet" in text(client.get("/weekly").text)

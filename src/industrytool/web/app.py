@@ -32,7 +32,7 @@ from industrytool.catalog.planning import (
     ProjectItem,
     decryptor_options,
 )
-from industrytool.catalog.scheduling import TooManyJobs, schedule_plan
+from industrytool.catalog.scheduling import TooManyJobs, schedule_plan, sell_days
 from industrytool.catalog.settings import (
     INPUT_MODES,
     MAX_RUNS,
@@ -49,8 +49,8 @@ from industrytool.engine.build import Decision
 from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.types import Activity
-from industrytool.market.history import days_to_sell
 from industrytool.store.project_store import Project, ProjectStore
+from industrytool.web import weekly
 from industrytool.web.state import AppState, Row
 
 HERE = Path(__file__).parent
@@ -644,11 +644,15 @@ def create_app(
             if planned is None and not error:
                 error = "Load static data and prices first (see Data)."
         catalog = state.catalog()
-        sell_days = _sell_days(planned, catalog) if planned and catalog else {}
+        days = (
+            sell_days(planned, catalog.prices, catalog.settings.market.market_share)
+            if planned and catalog
+            else {}
+        )
         schedule, schedule_error = None, ""
         if planned is not None:
             try:
-                schedule = schedule_plan(planned, state.settings.slots, sell_days)
+                schedule = schedule_plan(planned, state.settings.slots, days)
             except TooManyJobs as exc:
                 schedule_error = str(exc)
         return render(
@@ -679,10 +683,50 @@ def create_app(
             multibuy=_multibuy(planned) if planned else {},
             combined=_combined_purchases(planned) if planned else [],
             depth=_depth_rows(planned) if planned else [],
-            sell_days=sell_days,
+            sell_days=days,
             schedule=schedule,
             schedule_error=schedule_error,
         )
+
+    # -- weekly plan ---------------------------------------------------------------------
+
+    def weekly_suggestion() -> weekly.Suggestion | None:
+        with state.lock:
+            rows = list(state.results.rows)
+            settings = state.settings
+        if not rows:
+            return None
+        return weekly.suggest(state, settings, rows)
+
+    @app.get("/weekly", response_class=HTMLResponse)
+    def weekly_view(request: Request) -> HTMLResponse:
+        if state.needs_evaluation():
+            state.start_evaluate()
+        suggestion = weekly_suggestion()
+        names = suggestion.candidates.rows if suggestion else {}
+        return render(
+            request,
+            "weekly.html",
+            suggestion=suggestion,
+            names={t: r.name for t, r in names.items()},
+            settings=state.settings,
+        )
+
+    @app.post("/weekly/send")
+    def weekly_send() -> Response:
+        """Save the suggestion as a project and make it the standing weekly plan."""
+        suggestion = weekly_suggestion()
+        if suggestion is None or not suggestion.allocation.steps:
+            return RedirectResponse("/weekly", status_code=303)
+        store = state.projects()
+        project = store.create(f"Weekly plan {time.strftime('%Y-%m-%d', time.gmtime())}")
+        project.items = suggestion.items()
+        project.confidence = Decimal(0)  # a running operation: expected invention attempts
+        store.save(project)
+        settings = state.settings.model_copy(deep=True)
+        settings.weekly.standing_project = project.project_id
+        state.save_settings(settings)
+        return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
     # -- settings ------------------------------------------------------------------------
 
@@ -774,16 +818,6 @@ def _multibuy(planned: PlannedProject) -> dict[str, str]:
     for line in planned.plan.purchases:
         by_site[line.site].append(f"{line.item.name} {line.quantity}")
     return {site: "\n".join(lines) for site, lines in by_site.items()}
-
-
-def _sell_days(planned: PlannedProject, catalog: Catalog) -> dict[int, Decimal | None]:
-    """Days to sell each planned item at the market share in settings."""
-    share = catalog.settings.market.market_share
-    per_day = catalog.prices.units_per_day
-    return {
-        s.item.type_id: days_to_sell(s.units, per_day.get(s.item.type_id), share)
-        for s in planned.sales
-    }
 
 
 def _depth_rows(planned: PlannedProject) -> list[tuple[str, Walk]]:
