@@ -87,6 +87,8 @@ class Step:
     longest_job: Decimal
     blueprint: str
     missing_adjusted: tuple[int, ...]
+    job_seconds: tuple[Decimal, ...] = ()  # each job's time, in runs_per_job's order
+    inputs: tuple[int, ...] = ()  # the recipe's materials (type ids), for job order
 
     @property
     def runs(self) -> int:
@@ -108,6 +110,7 @@ class InventionStep:
     job_cost: Decimal  # invention and copy jobs, all attempts
     seconds: Decimal  # all attempts, one after another
     unused_runs: int = 0  # runs left on the copies after this plan's jobs
+    copy_seconds: Decimal = Decimal(0)  # the copy job's part of each attempt (T2)
 
 
 @dataclass(frozen=True)
@@ -414,6 +417,8 @@ class _Planner:
             longest_job=max(seconds, default=Decimal(0)),
             blueprint=setup.access.description,
             missing_adjusted=tuple(missing),
+            job_seconds=tuple(seconds),
+            inputs=tuple(m.type_id for m in recipe.spec.materials),
         )
 
     def _invent(self, result: InventionResult, item: Item, copies: int, unused: int) -> None:
@@ -439,6 +444,7 @@ class _Planner:
                 job_cost=per_attempt * attempts,
                 seconds=result.seconds_per_attempt * attempts,
                 unused_runs=unused,
+                copy_seconds=result.copy_seconds,
             )
         )
 

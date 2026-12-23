@@ -623,3 +623,24 @@ def test_slot_settings_round_trip(tmp_path: Path) -> None:
     slots = state.settings.slots
     assert (slots.manufacturing, slots.reaction, slots.science) == (40, 35, 15)
     assert slots.cycle_days == D("7.5")
+
+
+def test_real_plans_convert_to_jobs(tmp_path: Path) -> None:
+    from industrytool.engine.plan_schedule import plan_jobs
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "20"})
+    client.post("/project/add", data={"type_id": str(fx.REACTION_OUT), "units": "9000"})
+    plan = state.plan(state.projects().current()).plan
+    for step in plan.steps:
+        assert len(step.job_seconds) == len(step.runs_per_job)
+        assert sum(step.job_seconds) == step.seconds
+        assert step.inputs  # every fixture recipe has materials
+    jobs = plan_jobs(plan)
+    inv = plan.inventions[0]
+    assert inv.copy_seconds > 0
+    science = [j for j in jobs if j.kind == "science"]
+    assert len(science) == inv.attempts + 1  # the attempts and one copy job
+    assert sum(j.seconds for j in science) == inv.seconds
+    assert any(j.kind == "reaction" for j in jobs)
