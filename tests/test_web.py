@@ -475,3 +475,21 @@ def test_runs_and_units_are_capped(tmp_path: Path) -> None:
     assert project.items[0].units == MAX_UNITS
     store.add(project, [(fx.MOD_T2, 5)])  # adding to a full item stays at the cap
     assert store.get(project.project_id).items[0].units == MAX_UNITS
+
+
+def test_rows_carry_slot_days_and_lead_time(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state._evaluate_all()
+    row = {r.type_id: r for r in state.results.rows}[fx.MOD_T2]
+    inv = state.catalog().evaluate(fx.MOD_T2).invention
+    assert inv is not None and 0 < inv.copy_seconds < inv.seconds_per_attempt
+    attempts = row.runs / (inv.chance * inv.runs_per_success)
+    assert row.science_days == attempts * inv.seconds_per_attempt / 86400
+    assert row.manufacturing_days and row.manufacturing_days > 0
+    assert row.slot_days == row.manufacturing_days + row.reaction_days + row.science_days
+    assert row.isk_per_slot_day == row.profit / row.slot_days
+    assert row.lead_days and row.lead_days * 86400 > inv.seconds_per_attempt
+
+    page = client.get("/?min_market=0&sort=isk_per_slot_day").text
+    assert ">ISK/slot-day" in page and ">Lead time" in page and ">ROI/day" in page

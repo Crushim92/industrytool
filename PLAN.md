@@ -304,7 +304,61 @@ look profitable. Rows show "loading" until their history arrives.
    blueprints from the paste (owned copies with their ME/TE), and reading assets through ESI
    in place of pasting (needs EVE SSO).
 
-Each phase ends with `make check` passing and a commit.
+9. **Weekly slot plan.** Decided with the user on 2026-12-22. Goal: given slots per activity,
+   a capital limit and a 7-day cycle, suggest a steady weekly operation that maximises profit
+   and can actually be run and sold, then change it slowly over time. The chosen builds go to
+   the existing Plan page for buy lists, build order and hauls.
+
+   Decisions:
+   - All skills at V until characters come in through ESI (needs EVE SSO). Until then slots
+     are entered as counts per activity, optionally per character, without per-character
+     skills.
+   - Products are sold on Jita sell orders. The key number is days to sell at our share of
+     daily volume. Order-book depth matters mainly for buying inputs at this scale.
+   - Steady state, changed slowly: a saved weekly plan is the standing operation. Each week
+     the allocator starts from it and suggests a short diff (drop, add, change batches), with
+     a limit on changes per week. The first plan is built from scratch.
+   - Selection is greedy then local search (no LP solver): rank batches by profit per unit
+     of the scarcest resource, add them under market caps, check the whole set with the real
+     pooled planner and the scheduler, then keep small swaps that raise profit and still fit.
+     A linear program would need fixed per-unit profit and slot use, which pooling, per-job
+     rounding and build-or-buy at scale break.
+
+   Why not simpler: profit is not linear in units (pooling, rounding, invented copies' runs,
+   build or buy flips at scale); slots are discrete jobs with precedence (copy, invention,
+   manufacturing; reaction, component, hull), not a pool of hours; capital is tied up across
+   the pipeline, including goods still on the market, so the limit is peak working capital,
+   not one week's spend.
+
+   - **A. Batch metrics** (Items table). A batch is one natural unit of production: one
+     invented copy's runs (T2), otherwise one job of the item. Through the pooled planner:
+     slot-days per activity (manufacturing, reaction, copying, invention; copy and invention
+     split), cash per batch, lead time (longest chain), capital-days (cash x days held), and
+     profit per slot-day for a chosen scarce activity. ISK/hour stays, labelled as counting
+     the final job only.
+     Built 2026-12-22 (engine/slots.py; Slot-days, ISK/slot-day, Lead time and ROI/day
+     columns), with four simplifications: metrics use each row's runs, not a separate batch
+     (a second costing pass would double table time, and the ratios barely move with runs;
+     batches come with D); ISK/slot-day sums all slot kinds (the scarce activity needs slot
+     counts, so it comes with C or D); only the item's own invention is counted, not invented
+     components; lead time follows the tree's job times, so jobs the planner would split
+     show a little long. ROI/day leaves out time to sell until B.
+   - **B. History and depth.** Region history (own 100/min throttle, cached a day, lazy,
+     profitable rows first): average units sold per day and a trend. Hub order price levels
+     stored (new migration). Inputs priced by walking the sell orders at the planned
+     quantity; days to sell = units / (share x daily volume), share a setting (default 15%).
+   - **C. Slots and scheduler.** Slots per activity (and per character later). Discrete jobs
+     placed with precedence, longest chain first, earliest free slot; jobs over the max job
+     length split. Simulated for about 4 repeated weeks; week 3 onwards reports slot use per
+     activity, weekly output and peak working capital. A Schedule section on the Plan page.
+   - **D. Weekly allocator page.** Inputs: slots, peak capital, cycle length, market share
+     cap, max capital share per item, candidate filters. Output: batches per item, slot use,
+     peak capital, weekly profit, market share, and as a diff against the standing plan.
+     "Send to Plan" fills a project.
+
+   Out of scope: reading jobs or assets (needs SSO), price prediction, supercapitals.
+
+Each phase ends with `make check` passing, then a commit once the user approves it.
 
 ## Reference cases (golden tests)
 

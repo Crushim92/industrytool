@@ -64,12 +64,13 @@ class InventionResult:
     relic_cost: Decimal  # per attempt (T3)
     copy_job: JobCost | None  # per attempt (T2)
     invention_job: JobCost  # per attempt
-    seconds_per_attempt: Decimal
+    seconds_per_attempt: Decimal  # the copy job (T2) plus the invention job
     missing_prices: tuple[int, ...]
     # Consumed by each attempt: datacores, the decryptor, the relic (T3).
     materials: tuple[Material, ...] = ()
     invention_facility: str = ""
     copy_facility: str = ""  # empty for relics
+    copy_seconds: Decimal = Decimal(0)  # the copy job's part of seconds_per_attempt
 
     @property
     def cost_per_attempt(self) -> Decimal:
@@ -207,4 +208,5 @@ def invent(
         ),
         invention_facility=invention_facility.name,
         copy_facility="" if inputs.is_relic else copy_facility.name,
+        copy_seconds=copy_seconds,
     )

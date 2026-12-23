@@ -72,6 +72,10 @@ SORTABLE = {
     "profit",
     "isk_per_hour",
     "isk_per_m3",
+    "slot_days",
+    "isk_per_slot_day",
+    "lead_days",
+    "roi_per_day",
     "me",
     "te",
 }

@@ -22,6 +22,7 @@ from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Flag
 from industrytool.engine.constants import GameConstants
+from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
 from industrytool.market.data import MarketStore
 from industrytool.sde import SdeSync
@@ -68,10 +69,37 @@ class Row:
     average_price: bool = False  # sell price is CCP's average: no orders at the hub
     excess: Decimal | None = None  # leftovers from whole runs, at buy prices; inside cost
     custom_runs: bool = False  # runs set for this item, not the default of 1
+    # Slot-days the whole chain uses per kind of job slot (see engine.slots), and the
+    # lead time in days from the first job to the finished item.
+    manufacturing_days: Decimal | None = None
+    reaction_days: Decimal | None = None
+    science_days: Decimal | None = None  # copying and invention
+    lead_days: Decimal | None = None
 
     @property
     def mostly_excess(self) -> bool:
         return bool(self.excess and self.cost and self.excess > self.cost * EXCESS_WARNING)
+
+    @property
+    def slot_days(self) -> Decimal | None:
+        """Slot-days of every kind together."""
+        parts = (self.manufacturing_days, self.reaction_days, self.science_days)
+        if any(p is None for p in parts):
+            return None
+        return sum((p for p in parts if p is not None), Decimal(0))
+
+    @property
+    def isk_per_slot_day(self) -> Decimal | None:
+        """Profit per day of one job slot, over the whole chain."""
+        days = self.slot_days
+        return None if self.profit is None or not days else self.profit / days
+
+    @property
+    def roi_per_day(self) -> Decimal | None:
+        """ROI per day of lead time: how fast the ISK spent comes back as profit."""
+        if self.roi is None or not self.lead_days:
+            return None
+        return self.roi / self.lead_days
 
 
 @dataclass
@@ -420,6 +448,7 @@ def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
             None,
             flags or (str(Flag.NO_BLUEPRINT),),
         )
+    slots = slot_use(ev, result.invention)
     fees = (
         (ev.sales_tax or Decimal(0)) + (ev.broker_fee or Decimal(0))
         if ev.sales_tax is not None
@@ -453,4 +482,8 @@ def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
         average_price=info.item.type_id in catalog.sell_from_average,
         excess=ev.excess,
         custom_runs=catalog.settings.runs.get(info.item.type_id, 1) != 1,
+        manufacturing_days=slots.manufacturing / DAY,
+        reaction_days=slots.reaction / DAY,
+        science_days=slots.science / DAY,
+        lead_days=slots.lead / DAY,
     )
