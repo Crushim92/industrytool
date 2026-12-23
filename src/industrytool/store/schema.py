@@ -63,4 +63,13 @@ APP_MIGRATIONS = (
             PRIMARY KEY (region_id, type_id)) WITHOUT ROWID;
         """,
     ),
+    Migration(
+        6,
+        """
+        CREATE TABLE sell_levels (
+            region_id INTEGER NOT NULL, location_id INTEGER NOT NULL, type_id INTEGER NOT NULL,
+            price TEXT NOT NULL, volume INTEGER NOT NULL, rank INTEGER NOT NULL,
+            PRIMARY KEY (region_id, location_id, type_id, rank)) WITHOUT ROWID;
+        """,
+    ),
 )

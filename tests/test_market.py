@@ -11,7 +11,13 @@ from industrytool.catalog.settings import MarketSettingsModel, PriceSide
 from industrytool.config import EsiConfig
 from industrytool.engine.types import Activity
 from industrytool.esi import EsiClient, HttpCache
-from industrytool.market.data import REGION_WIDE, MarketStore, summarize_orders
+from industrytool.market.data import (
+    REGION_WIDE,
+    SELL_LEVELS_KEPT,
+    MarketStore,
+    sell_levels,
+    summarize_orders,
+)
 from industrytool.store import connect
 
 JITA_44 = 60003760
@@ -108,5 +114,25 @@ def test_refresh_and_read_prices() -> None:
 
     region = MarketSettingsModel(station_id=None)
     assert store.prices(region).buy[34] == D("3.9")
+
+    # Sell levels: cheapest first, buy orders left out, per location.
+    assert store.sell_levels(market, [34, 35, 99]) == {
+        34: ((D("4.0"), 1000), (D("4.5"), 100)),
+        35: ((D("12.0"), 10),),
+    }
+    assert store.sell_levels(region, [34])[34][0] == (D("3.9"), 500)
     esi.close()
     cache.close()
+
+
+def test_sell_levels_sum_orders_at_one_price_and_keep_the_cheapest() -> None:
+    orders = [
+        order(34, 5.0, 10, False),
+        order(34, 4.0, 1, False),
+        order(34, 4.0, 2, False),  # same price: one level of 3
+        order(34, 1.0, 99, True),  # a buy order: not on sale
+    ]
+    assert sell_levels(orders, JITA_44)[(JITA_44, 34)] == [(D("4.0"), 3), (D("5.0"), 10)]
+    many = [order(34, float(p), 1, False) for p in range(SELL_LEVELS_KEPT + 5, 0, -1)]
+    kept = sell_levels(many, JITA_44)[(JITA_44, 34)]
+    assert len(kept) == SELL_LEVELS_KEPT and kept[0][0] == 1

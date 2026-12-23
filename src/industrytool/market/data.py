@@ -17,7 +17,7 @@ import logging
 import sqlite3
 import time
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -43,6 +43,12 @@ _ESI_ACTIVITIES = {
 }
 
 REGION_WIDE = 0  # location_id used for a whole-region summary
+# Cheapest sell price levels kept per item and location, for walking the book
+# when buying (engine/depth.py). Past these, a purchase is priced at the last one.
+SELL_LEVELS_KEPT = 100
+
+# One price level of the order book: price, and units on sale at that price.
+Level = tuple[Decimal, int]
 
 
 def _dec(value: Any) -> Decimal:
@@ -122,6 +128,17 @@ class MarketStore:
                 for (location, type_id), b in books.items()
             ],
         )
+        levels = sell_levels(orders, market.station_id)
+        self._replace(
+            f"sell_levels:{region}",
+            f"DELETE FROM sell_levels WHERE region_id = {int(region)}",
+            "INSERT INTO sell_levels VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (region, location, type_id, str(price), volume, rank)
+                for (location, type_id), book in levels.items()
+                for rank, (price, volume) in enumerate(book)
+            ],
+        )
         return RefreshReport(len(prices), len(systems), len(books), tuple(sorted(unknown)))
 
     def _replace(self, dataset: str, delete: str, insert: str, rows: list[tuple[Any, ...]]) -> None:
@@ -184,6 +201,21 @@ class MarketStore:
             sell_volume=sell_volume,
             units_per_day=units_per_day,
         )
+
+    def sell_levels(
+        self, market: MarketSettingsModel, type_ids: Iterable[int]
+    ) -> dict[int, tuple[Level, ...]]:
+        """Sell price levels, cheapest first, at the market's location, for these items."""
+        location = market.station_id if market.station_id is not None else REGION_WIDE
+        result: dict[int, list[Level]] = defaultdict(list)
+        for type_id in set(type_ids):
+            for price, volume in self._db.execute(
+                "SELECT price, volume FROM sell_levels "
+                "WHERE region_id = ? AND location_id = ? AND type_id = ? ORDER BY rank",
+                (market.region_id, location, type_id),
+            ):
+                result[type_id].append((Decimal(price), volume))
+        return {t: tuple(levels) for t, levels in result.items()}
 
     # -- market history (fetch times kept per item, not in fetch_log: see history.py) --
 
@@ -254,3 +286,23 @@ def summarize_orders(
         if station_id is not None and int(order["location_id"]) == station_id:
             books[(station_id, type_id)].add(order)
     return dict(books)
+
+
+def sell_levels(
+    orders: Sequence[Mapping[str, Any]], station_id: int | None
+) -> dict[tuple[int, int], list[Level]]:
+    """Sell orders summed by price, cheapest first, region-wide and at the station.
+
+    At most SELL_LEVELS_KEPT levels per item and location are kept.
+    """
+    volume: dict[tuple[int, int], dict[Decimal, int]] = defaultdict(lambda: defaultdict(int))
+    for order in orders:
+        if order["is_buy_order"]:
+            continue
+        type_id = int(order["type_id"])
+        price = _dec(order["price"])
+        units = int(order["volume_remain"])
+        volume[(REGION_WIDE, type_id)][price] += units
+        if station_id is not None and int(order["location_id"]) == station_id:
+            volume[(station_id, type_id)][price] += units
+    return {key: sorted(by_price.items())[:SELL_LEVELS_KEPT] for key, by_price in volume.items()}
