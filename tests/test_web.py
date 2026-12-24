@@ -1129,6 +1129,16 @@ def test_character_login(tmp_path: Path) -> None:
     client.post("/stock/locations", data={"site_60003760": ""})
     assert site not in state.stock()
 
+    # A structure whose name failed before is tried again after a newer login.
+    names = state.location_store()
+    names.set_name(1035466617946, "")
+    time.sleep(0.01)
+    r = client.post("/sso/login", follow_redirects=False)
+    again = parse_qs(urlsplit(r.headers["location"]).query)["state"][0]
+    client.get("/sso/callback", params={"code": "c", "state": again})
+    wait_for(state, "characters")
+    assert names.names()[1035466617946][0] == "KQK - Sotiyo"
+
     # A revoked login is marked, not dropped.
     fake.refuse_refresh = True
     state.sessions.forget(fake.character_id)

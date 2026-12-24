@@ -420,18 +420,20 @@ class AppState:
 
     def _name_locations(self, esi: EsiClient, locations: set[int]) -> None:
         """Look up the names of stations and structures with assets. A failed lookup
-        is tried again after a day (the character may get docking access)."""
+        is tried again after a day (a character may get docking access), or after a
+        newer login (it may bring the scope that reads structures)."""
         names = self.location_store()
         known = names.names()
-        day_ago = time.time() - 86400
-        readers = [
-            self.sessions.login(c.character_id)
+        able = [
+            c
             for c in self.character_store().list()
             if STRUCTURE_SCOPE in c.scopes and not c.problem
         ]
+        retry_after = max([time.time() - 86400, *(c.updated_at for c in able)])
+        readers = [self.sessions.login(c.character_id) for c in able]
         for location_id in sorted(locations):
             name, at = known.get(location_id, ("", 0.0))
-            if name or at > day_ago:
+            if name or at > retry_after:
                 continue
             found = None
             for login in [None, *readers]:

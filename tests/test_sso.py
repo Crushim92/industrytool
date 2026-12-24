@@ -160,7 +160,7 @@ def test_character_store_keeps_when_first_added() -> None:
     store.set_refresh_token(2, "r4")
 
     ann, bee = store.list()
-    assert (ann.name, ann.refresh_token, ann.updated_at) == ("Ann", "r4", 200.0)
+    assert (ann.name, ann.refresh_token, ann.updated_at) == ("Ann", "r4", 100.0)
     assert (bee.owner, bee.scopes, bee.refresh_token) == ("o3", ("a",), "r3")
     assert (bee.added_at, bee.updated_at) == (100.0, 200.0)
 

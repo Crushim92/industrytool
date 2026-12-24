@@ -25,7 +25,7 @@ class Character:
     scopes: tuple[str, ...]
     refresh_token: str
     added_at: float
-    updated_at: float
+    updated_at: float  # the last login
     # From the last check (see esi/characters.py); None and empty before one.
     corporation_id: int | None = None
     corporation_name: str = ""
@@ -78,9 +78,10 @@ class CharacterStore:
         )
 
     def set_refresh_token(self, character_id: int, refresh_token: str) -> None:
+        """Store a renewed refresh token. ``updated_at`` stays the last login's time."""
         self._db.execute(
-            "UPDATE characters SET refresh_token = ?, updated_at = ? WHERE character_id = ?",
-            (refresh_token, self._clock(), character_id),
+            "UPDATE characters SET refresh_token = ? WHERE character_id = ?",
+            (refresh_token, character_id),
         )
 
     def set_checked(
