@@ -1196,3 +1196,29 @@ def test_character_login(tmp_path: Path) -> None:
     client.post(f"/characters/{fake.character_id}/delete")
     assert state.character_store().list() == []
     assert {s.kind for s in state.snapshot_store().list()} == {"corporation"}
+
+
+def test_characters_are_read_regularly(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    waits: list[float] = []
+    started: list[bool] = []
+
+    class Stop:
+        def wait(self, seconds: float) -> bool:
+            waits.append(seconds)
+            return len(waits) > 4  # stop on the fifth wait
+
+    state._stop = Stop()
+
+    def start() -> bool:
+        started.append(True)
+        return True
+
+    state.start_character_check = start
+    state._read_characters_regularly()
+    assert started == []  # nobody logged in: nothing to read
+    state.character_store().save(1, "Pilot", "o", [], "r")
+    waits.clear()
+    state._read_characters_regularly()
+    assert waits[:3] == [60, 3540, 60] and len(started) == 2

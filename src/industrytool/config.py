@@ -75,6 +75,9 @@ class SsoConfig(BaseModel):
     callback_url: str = "http://127.0.0.1:8000/sso/callback"
     login_url: str = "https://login.eveonline.com"
     timeout_seconds: float = Field(default=30, gt=0)
+    # Read logged-in characters' data this often while the app runs; 0 = only on
+    # demand. ESI caches most of it for 5 to 60 minutes, so reading sooner gains nothing.
+    read_every_minutes: float = Field(default=60, ge=0)
 
 
 class Config(BaseModel):

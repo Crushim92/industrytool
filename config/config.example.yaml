@@ -43,3 +43,4 @@ sso:
   # The app logs in with PKCE: it never needs the client secret.
   client_id: ""
   callback_url: "http://127.0.0.1:8000/sso/callback"
+  read_every_minutes: 60   # read characters this often while the app runs; 0 = only on demand

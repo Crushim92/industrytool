@@ -876,7 +876,8 @@ class AppState:
     # -- periodic SDE check -------------------------------------------------------
 
     def start_scheduler(self) -> None:
-        """Check for a new SDE release now, then N hours after each check finishes."""
+        """Check for a new SDE release now, then N hours after each check finishes; read
+        logged-in characters every ``sso.read_every_minutes``."""
 
         def loop() -> None:
             interval = self.config.sde.check_interval_hours * 3600
@@ -888,6 +889,20 @@ class AppState:
                     return
 
         threading.Thread(target=loop, name="sde-scheduler", daemon=True).start()
+
+        if self.config.sso.read_every_minutes and self.config.sso.client_id:
+            threading.Thread(
+                target=self._read_characters_regularly, name="character-reader", daemon=True
+            ).start()
+
+    def _read_characters_regularly(self) -> None:
+        """A minute after startup, then every ``sso.read_every_minutes``, until stopped."""
+        minutes = self.config.sso.read_every_minutes
+        while not self._stop.wait(60):
+            if self.character_store().list():
+                self.start_character_check()
+            if self._stop.wait(max(0.0, minutes * 60 - 60)):
+                return
 
     def stop(self) -> None:
         self._stop.set()
