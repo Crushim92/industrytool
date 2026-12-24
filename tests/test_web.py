@@ -813,3 +813,49 @@ def test_a_project_always_builds_its_listed_inputs(tmp_path: Path) -> None:
     assert fx.MOD_T1 not in built(Project(0, "Bought", items))
     assert fx.MOD_T1 in built(Project(0, "Line", items, always_build=[fx.MOD_T1]))
     assert state.settings.force_buy == [fx.MOD_T1]  # the settings are unchanged
+
+
+# -- production lines -----------------------------------------------------------------
+
+
+def test_lines_page_suggests_checked_lines(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    page = text(client.get("/lines").text)
+    assert "Line 1:" in page and "Use this line" in page
+    assert "Damage Control II" in page
+    assert "Peak ISK tied up" in page
+    # The ISK per line defaults to a third of the weekly capital, and can be set.
+    assert 'value="6,666,666,667"' in client.get("/lines").text
+    assert 'value="5,000,000,000"' in client.get("/lines?isk=5,000,000,000").text
+    assert 'value="6,666,666,667"' in client.get("/lines?isk=nonsense").text
+
+
+def test_lines_page_before_costing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    monkeypatch.setattr(state, "start_evaluate", lambda: None)
+    assert "hasn't been costed yet" in text(client.get("/lines").text)
+
+
+def test_use_a_line(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    response = client.post(
+        "/lines/use",
+        data={
+            "item": [f"{fx.MOD_T2}:20", "999999999:5", "junk"],  # unknown and bad items dropped
+            "build": [str(fx.MOD_T1), str(fx.TRITANIUM), "x"],  # only things with a recipe
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    project = state.projects().current()
+    assert response.headers["location"] == f"/plan?project={project.project_id}"
+    assert project.name == "Line: Damage Control II"
+    assert [(i.type_id, i.units) for i in project.items] == [(fx.MOD_T2, 20)]
+    assert project.always_build == [fx.MOD_T1]
+    assert project.confidence == 0
+    # Nothing valid: nothing saved.
+    before = len(state.projects().list())
+    client.post("/lines/use", data={"item": ["junk"]})
+    assert len(state.projects().list()) == before

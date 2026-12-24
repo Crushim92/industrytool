@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Lines · The Black Book{% endblock %}
+{% block body %}
+<section class="panel">
+  <h2>Production lines</h2>
+  <p class="muted">Groups of items that share their components and reactions, so one weekly routine runs them:
+    a few reactions, the components they feed, then the items. Each line builds its components and reactions
+    and buys the rest. Items are sized to {{ settings.market.market_share | pct }} of their daily sales, at most
+    {{ settings.weekly.max_item_share | pct }} of the line's ISK each.
+    {%- set w = settings.weekly %}
+    {% if w.categories or w.techs %}Only
+      {% if w.techs %}Tech {{ w.techs | join(', ') }}{% endif %}
+      {{ w.categories | join(', ') if w.categories else 'items' }} (<a href="/settings">Settings</a>).{% endif %}</p>
+  <form method="get" action="/lines" class="checks">
+    <label>ISK per line <input name="isk" value="{{ '{:,.0f}'.format(isk) }}"></label>
+    <label><input type="checkbox" name="composites" value="1" {{ 'checked' if composites }}>
+      React composites only <span class="muted">(buy the intermediate materials: fewer reactions)</span></label>
+    <button>Suggest</button>
+  </form>
+  {% if suggestions is none %}
+    <p class="muted">The item table hasn't been costed yet{% if jobs.evaluate.running %}: costing now, reload in a few seconds{% endif %}.</p>
+  {% elif not suggestions.lines %}
+    <p class="muted">No lines: no profitable item with market history fits {{ isk | isk(0) }} ISK.
+      {% if suggestions.found.no_history %}<a href="/data">Fetch history</a> to include more items.{% endif %}</p>
+  {% else %}
+    <p class="muted">{{ suggestions.found.chosen | length }} items to build lines from.
+      {% if suggestions.found.no_history %}{{ suggestions.found.no_history }} more have no market history yet: <a href="/data">fetch history</a>.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% if suggestions %}
+{% for c in suggestions.lines %}
+<section class="panel">
+  <h2>Line {{ loop.index }}: {{ names.get(c.line.items[0], c.line.items[0]) }}</h2>
+  <p>{{ c.units | length }} item{{ 's' if c.units | length != 1 }},
+    {{ c.components | length }} component{{ 's' if c.components | length != 1 }},
+    {{ c.reactions | length }} reaction{{ 's' if c.reactions | length != 1 }} to run every week.</p>
+  <div class="scroll"><table class="compact">
+    <tr><th>Item</th><th class="num">Units per cycle</th></tr>
+    {% for t, n in c.units.items() %}
+      <tr><td>{{ names.get(t, t) }}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>
+    {% endfor %}
+  </table></div>
+  <p><span class="label">Components</span> {% for t in c.components %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</p>
+  <p><span class="label">Reactions</span> {% for t in c.reactions %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</p>
+
+  {% if c.planned and c.schedule %}
+    {% set planned = c.planned %}{% set sched = c.schedule %}
+    <dl>
+      <dt>Profit per cycle</dt><dd class="{{ 'pos' if planned.profit_cash and planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>
+      <dt>ISK per cycle</dt><dd>{{ planned.cash_cost | isk(0) }}</dd>
+      <dt>Peak ISK tied up</dt><dd>{{ sched.peak_capital | isk(0) }}</dd>
+      {% for kind, slots in sched.slots.items() %}
+        {% set load = sched.steady.load.get(kind, 0) %}
+        <dt>{{ kind.value | capitalize }} slots</dt><dd class="{{ 'neg' if load > 1 }}">{{ (load * slots) | round(0, 'ceil') | int }} of {{ slots }} ({{ load | pct }})</dd>
+      {% endfor %}
+    </dl>
+  {% endif %}
+  {% if c.cut < 1 %}<p class="muted">Cut to {{ c.cut | pct }} of what the markets take, to fit the ISK and slots.</p>{% endif %}
+  {% if c.fits %}
+    <form method="post" action="/lines/use">
+      {% for t, n in c.units.items() %}<input type="hidden" name="item" value="{{ t }}:{{ n }}">{% endfor %}
+      {% for t in c.line.intermediates | sort %}<input type="hidden" name="build" value="{{ t }}">{% endfor %}
+      <button>Use this line</button>
+      <span class="muted">Saves it as a project that builds these components and reactions, and opens it on the Plan page.</span>
+    </form>
+  {% else %}
+    <div class="notice error">Doesn't fit: {{ c.problem or 'it could not be checked' }}.</div>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

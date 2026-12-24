@@ -27,6 +27,7 @@ from starlette.datastructures import QueryParams
 from industrytool.catalog.catalog import Catalog
 from industrytool.catalog.facilities import SettingsError
 from industrytool.catalog.planning import (
+    BEST,
     MAX_UNITS,
     PlannedProject,
     ProjectItem,
@@ -50,7 +51,7 @@ from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.types import Activity
 from industrytool.store.project_store import Project, ProjectStore
-from industrytool.web import weekly
+from industrytool.web import lines, weekly
 from industrytool.web.state import AppState, Row
 
 HERE = Path(__file__).parent
@@ -755,6 +756,58 @@ def create_app(
         state.save_settings(settings)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
+    # -- production lines ----------------------------------------------------------------
+
+    @app.get("/lines", response_class=HTMLResponse)
+    def lines_view(request: Request, isk: str = "", composites: str = "") -> HTMLResponse:
+        if state.needs_evaluation():
+            state.start_evaluate()
+        settings = state.settings
+        per_line = _whole_isk(isk) or (settings.weekly.capital / 3).to_integral_value()
+        with state.lock:
+            rows = list(state.results.rows)
+        suggestions = (
+            lines.suggest_lines(
+                state, settings, rows, isk=per_line, composites_only=bool(composites)
+            )
+            if rows
+            else None
+        )
+        static = state.static
+        return render(
+            request,
+            "lines.html",
+            suggestions=suggestions,
+            isk=per_line,
+            composites=bool(composites),
+            names=({t: info.item.name for t, info in static.types.items()} if static else {}),
+            settings=settings,
+        )
+
+    @app.post("/lines/use")
+    async def lines_use(request: Request) -> Response:
+        """Save a suggested line as a project that always builds its intermediates."""
+        form = await request.form()
+        static = state.static
+        if static is None:
+            return RedirectResponse("/lines", status_code=303)
+        items: list[ProjectItem] = []
+        for field in form.getlist("item"):
+            type_id, _, units = str(field).partition(":")
+            if type_id.isdigit() and units.isdigit() and int(type_id) in static.types:
+                items.append(ProjectItem(int(type_id), int(units), BEST))
+        wanted = [str(t) for t in form.getlist("build")]
+        build = [int(t) for t in wanted if t.isdigit() and int(t) in static.producers]
+        if not items:
+            return RedirectResponse("/lines", status_code=303)
+        store = state.projects()
+        project = store.create(f"Line: {static.types[items[0].type_id].item.name}")
+        project.items = items
+        project.confidence = Decimal(0)  # run every week: expected invention attempts
+        project.always_build = build
+        store.save(project)
+        return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
+
     # -- settings ------------------------------------------------------------------------
 
     @app.get("/settings", response_class=HTMLResponse)
@@ -956,6 +1009,15 @@ def _pairs(text: str) -> list[tuple[str, str]]:
         key, value = line.rsplit("=", 1)
         result.append((key.strip(), value.strip()))
     return result
+
+
+def _whole_isk(text: str) -> Decimal | None:
+    """A positive whole ISK amount from a form field (commas allowed), or None."""
+    try:
+        value = Decimal(text.replace(",", "").strip())
+    except ArithmeticError:
+        return None
+    return value.to_integral_value() if value.is_finite() and value > 0 else None
 
 
 def _weekly_choices(state: AppState) -> dict[str, list[str]]:

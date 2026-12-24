@@ -155,7 +155,7 @@ def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggest
         except PlanError as exc:
             return Suggestion(allocation, found, None, None, n, False, str(exc))
         else:
-            problem, cut = _overrun(schedule, settings)
+            problem, cut = overrun(schedule, settings)
             if not problem:
                 return Suggestion(allocation, found, planned, schedule, n, True)
         allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
@@ -168,7 +168,7 @@ def _plan(state: AppState, items: list[ProjectItem]) -> PlannedProject | None:
     return state.plan(project)
 
 
-def _overrun(schedule: PlanSchedule, settings: Settings) -> tuple[str, Decimal]:
+def overrun(schedule: PlanSchedule, settings: Settings) -> tuple[str, Decimal]:
     """What doesn't fit ("" if all does), and the share of the plan that would."""
     cuts: list[tuple[Decimal, str]] = []
     steady = schedule.steady
@@ -250,7 +250,7 @@ def standing_changes(
             if planned is not None:
                 days = sell_days(planned, state.prices, settings.market.market_share)
                 schedule = schedule_plan(planned, settings.slots, days)
-                problem, _ = _overrun(schedule, settings)
+                problem, _ = overrun(schedule, settings)
         except (TooManyJobs, PlanError) as exc:
             problem = str(exc)
     fits = schedule is not None and not problem
