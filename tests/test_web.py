@@ -819,7 +819,13 @@ def test_a_project_always_builds_its_listed_inputs(tmp_path: Path) -> None:
     items = [ProjectItem(fx.MOD_T2, 10, "best")]
     assert fx.MOD_T1 not in built(Project(0, "Bought", items))
     assert fx.MOD_T1 in built(Project(0, "Line", items, always_build=[fx.MOD_T1]))
-    assert state.settings.force_buy == [fx.MOD_T1]  # the settings are unchanged
+    # And always buying beats the settings' Always build.
+    settings = state.settings.model_copy(deep=True)
+    settings.force_buy, settings.force_build = [], [fx.MOD_T1]
+    state.save_settings(settings)
+    assert fx.MOD_T1 in built(Project(0, "Built", items))
+    assert fx.MOD_T1 not in built(Project(0, "Line", items, always_buy=[fx.MOD_T1]))
+    assert state.settings.force_build == [fx.MOD_T1]  # the settings are unchanged
 
 
 # -- production lines -----------------------------------------------------------------
@@ -855,6 +861,7 @@ def test_use_a_line(tmp_path: Path) -> None:
         data={
             "item": [f"{fx.MOD_T2}:20", "999999999:5", "junk"],  # unknown and bad items dropped
             "build": [str(fx.MOD_T1), str(fx.TRITANIUM), "x"],  # only things with a recipe
+            "buy": [str(fx.REACTION_OUT), str(fx.MOD_T1)],  # building wins over buying
         },
         follow_redirects=False,
     )
@@ -864,6 +871,7 @@ def test_use_a_line(tmp_path: Path) -> None:
     assert project.name == "Line: Damage Control II"
     assert [(i.type_id, i.units) for i in project.items] == [(fx.MOD_T2, 20)]
     assert project.always_build == [fx.MOD_T1]
+    assert project.always_buy == [fx.REACTION_OUT]
     assert project.confidence == 0
     # Nothing valid: nothing saved.
     before = len(state.projects().list())

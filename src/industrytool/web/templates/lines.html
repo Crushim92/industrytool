@@ -43,6 +43,10 @@
   </table></div>
   <p><span class="label">Components</span> {% for t in c.components %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</p>
   <p><span class="label">Reactions</span> {% for t in c.reactions %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</p>
+  {% if c.bought %}<p><span class="label">Bought</span> {% for t in c.bought %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% endfor %}
+    <span class="muted">(could be built, but bought so the reactions can start on reaction day)</span></p>{% endif %}
+  {% if c.schedule %}<p><span class="label">Batch time</span> {{ c.schedule.steady.lead | duration }}
+    <span class="muted">from the first job to the last item built; a new batch starts every {{ settings.slots.cycle_days }} days</span></p>{% endif %}
 
   {% if c.planned and c.schedule %}
     {% set planned = c.planned %}{% set sched = c.schedule %}
@@ -61,6 +65,7 @@
     <form method="post" action="/lines/use">
       {% for t, n in c.units.items() %}<input type="hidden" name="item" value="{{ t }}:{{ n }}">{% endfor %}
       {% for t in c.line.intermediates | sort %}<input type="hidden" name="build" value="{{ t }}">{% endfor %}
+      {% for t in c.bought %}<input type="hidden" name="buy" value="{{ t }}">{% endfor %}
       <button>Use this line</button>
       <span class="muted">Saves it as a project that builds these components and reactions, and opens it on the Plan page.</span>
     </form>

@@ -66,6 +66,14 @@ def test_a_line_builds_components_and_reactions_only() -> None:
 def test_composites_only_buys_the_intermediate_materials() -> None:
     found = Intermediates(static(), composites_only=True)
     assert found.made_for(SHIP) == {COMPONENT, COMPOSITE}
+    assert found.bought_for(SHIP) == {INTERMEDIATE, FUEL}
+
+
+def test_a_line_buys_its_fuel_blocks() -> None:
+    """Built, they'd be a job ahead of the weekly reactions, holding them a week."""
+    found = Intermediates(static())
+    assert found.bought_for(SHIP) == {FUEL}
+    assert found.bought_for(HULL) == frozenset()
 
 
 # -- growing lines --------------------------------------------------------------------

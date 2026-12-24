@@ -33,6 +33,7 @@ class CheckedLine:
     units: dict[int, int]  # item -> units per cycle, after any cut
     reactions: tuple[int, ...]  # reaction products the line makes
     components: tuple[int, ...]  # components the line makes
+    bought: tuple[int, ...] = ()  # buildable inputs it buys: fuel blocks, maybe intermediates
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     cut: Decimal = Decimal(1)  # share of the first sizes kept to fit
@@ -52,6 +53,7 @@ class CheckedLine:
             sites=[],
             confidence=Decimal(0),
             always_build=sorted(self.line.intermediates),
+            always_buy=list(self.bought),
         )
 
 
@@ -133,10 +135,13 @@ def check_line(
     made = sorted(line.intermediates, key=name)
     reactions = tuple(t for t in made if intermediates.is_reaction(t))
     components = tuple(t for t in made if not intermediates.is_reaction(t))
+    bought = tuple(
+        sorted({b for t in line.items for b in intermediates.bought_for(t)} - line.intermediates)
+    )
     kept = Decimal(1)
     current = dict(units)
     while True:
-        line_now = CheckedLine(line, current, reactions, components)
+        line_now = CheckedLine(line, current, reactions, components, bought)
         checked, fitting = _check(state, settings, line_now)
         checked = replace(checked, cut=kept)
         if checked.fits or kept < 1 or fitting <= 0:

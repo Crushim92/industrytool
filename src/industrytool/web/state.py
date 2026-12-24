@@ -202,19 +202,34 @@ class AppState:
             self.load_prices()
 
     def catalog(
-        self, *, assume_owned: bool = False, always_build: Collection[int] = ()
+        self,
+        *,
+        assume_owned: bool = False,
+        always_build: Collection[int] = (),
+        always_buy: Collection[int] = (),
     ) -> Catalog | None:
-        """A catalog on the current data; ``always_build`` adds to the settings' Always build."""
+        """A catalog on the current data.
+
+        ``always_build`` and ``always_buy`` (a project's) win over the settings'
+        Always buy and Always build; an item in both is built.
+        """
         with self.lock:
             static, prices, settings = self.static, self.prices, self.settings
         if static is None or prices is None:
             return None
-        if always_build:
-            extra = [t for t in always_build if t not in settings.force_build]
+        if always_build or always_buy:
+            build = set(always_build)
+            buy = set(always_buy) - build
             settings = settings.model_copy(
                 update={
-                    "force_build": [*settings.force_build, *extra],
-                    "force_buy": [t for t in settings.force_buy if t not in set(always_build)],
+                    "force_build": [
+                        *(t for t in settings.force_build if t not in buy),
+                        *sorted(build - set(settings.force_build)),
+                    ],
+                    "force_buy": [
+                        *(t for t in settings.force_buy if t not in build),
+                        *sorted(buy - set(settings.force_buy)),
+                    ],
                 }
             )
         return Catalog(static, settings, prices, self.constants, assume_owned=assume_owned)
@@ -439,7 +454,11 @@ class AppState:
 
     def plan(self, project: Project) -> PlannedProject | None:
         """Plan a project; every non-invented blueprint counts as owned."""
-        catalog = self.catalog(assume_owned=True, always_build=project.always_build)
+        catalog = self.catalog(
+            assume_owned=True,
+            always_build=project.always_build,
+            always_buy=project.always_buy,
+        )
         if catalog is None:
             return None
         stock = self.stock()

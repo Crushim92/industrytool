@@ -797,8 +797,13 @@ def create_app(
             type_id, _, units = str(field).partition(":")
             if type_id.isdigit() and units.isdigit() and int(type_id) in static.types:
                 items.append(ProjectItem(int(type_id), int(units), BEST))
-        wanted = [str(t) for t in form.getlist("build")]
-        build = [int(t) for t in wanted if t.isdigit() and int(t) in static.producers]
+
+        def buildables(name: str) -> list[int]:
+            wanted = [str(t) for t in form.getlist(name)]
+            return [int(t) for t in wanted if t.isdigit() and int(t) in static.producers]
+
+        build = buildables("build")
+        buy = [t for t in buildables("buy") if t not in build]
         if not items:
             return RedirectResponse("/lines", status_code=303)
         store = state.projects()
@@ -806,6 +811,7 @@ def create_app(
         project.items = items
         project.confidence = Decimal(0)  # run every week: expected invention attempts
         project.always_build = build
+        project.always_buy = buy
         store.save(project)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 

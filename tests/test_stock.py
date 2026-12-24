@@ -110,12 +110,14 @@ def test_project_store(tmp_path: Path) -> None:
     loaded.items[0] = ProjectItem(11985, 4, "Optimized Augmentation Decryptor")
     loaded.sites, loaded.build_all, loaded.confidence = ["Sotiyo"], True, Decimal("95")
     loaded.always_build = [16670, 11399]
+    loaded.always_buy = [4051]
     store.save(loaded)  # saving makes it current again
     again = store.current()
     assert again is not None and again.project_id == first.project_id
     assert again.items[0].decryptor == "Optimized Augmentation Decryptor"
     assert (again.sites, again.build_all, again.confidence) == (["Sotiyo"], True, Decimal("95"))
     assert again.always_build == [16670, 11399]
+    assert again.always_buy == [4051]
     assert [name for _, name, _ in store.list()] == ["Caldari logi", "Other"]
     store.delete(first.project_id)
     assert [name for _, name, _ in store.list()] == ["Other"]

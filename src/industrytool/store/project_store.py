@@ -26,6 +26,8 @@ class Project:
     # Inputs this project always builds, whatever the settings' build-or-buy says
     # (a production line's components and reactions).
     always_build: list[int] = field(default_factory=list)
+    # Inputs this project always buys (a line's fuel blocks, say).
+    always_buy: list[int] = field(default_factory=list)
 
     def options(self) -> str:
         return json.dumps(
@@ -34,6 +36,7 @@ class Project:
                 "build_all": self.build_all,
                 "confidence": str(self.confidence),
                 "always_build": self.always_build,
+                "always_buy": self.always_buy,
             }
         )
 
@@ -84,6 +87,7 @@ class ProjectStore:
             Decimal(opts.get("confidence", "90")),
             updated,
             [int(t) for t in opts.get("always_build", [])],
+            [int(t) for t in opts.get("always_buy", [])],
         )
 
     def create(self, name: str) -> Project:

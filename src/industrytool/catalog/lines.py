@@ -9,6 +9,10 @@ With ``composites_only``, the line reacts only what its components use
 directly (composites) and buys their inputs (intermediate materials): fewer
 kinds of reaction and of moon material to buy, for some profit.
 
+A line always buys its reactions' fuel blocks (and, with ``composites_only``,
+the intermediate materials): built, they would be one more job each week
+ahead of the reactions, which start only at the weekly reaction login.
+
 Read from the static data only (recipes), so it's quick for every item.
 """
 
@@ -18,6 +22,7 @@ from industrytool.catalog.static import StaticData
 from industrytool.engine.types import Activity
 
 COMPONENT_GROUPS = frozenset({"Construction Components"})
+FUEL_GROUPS = frozenset({"Fuel Block"})
 
 
 class Intermediates:
@@ -27,10 +32,17 @@ class Intermediates:
         self.static = static
         self.composites_only = composites_only
         self._below: dict[int, frozenset[int]] = {}
+        self._bought: dict[int, frozenset[int]] = {}
 
     def made_for(self, type_id: int) -> frozenset[int]:
         """Components and reactions a line builds for ``type_id`` (not the item itself)."""
         return self._inputs_below(type_id)
+
+    def bought_for(self, type_id: int) -> frozenset[int]:
+        """Buildable inputs a line buys for ``type_id`` instead: fuel blocks, and
+        intermediate materials with ``composites_only``."""
+        self._inputs_below(type_id)
+        return self._bought.get(type_id, frozenset())
 
     def is_intermediate(self, type_id: int) -> bool:
         producer = self.static.producers.get(type_id)
@@ -51,15 +63,25 @@ class Intermediates:
             return known
         self._below[type_id] = frozenset()  # a recipe loop, if any, ends here
         found: set[int] = set()
+        bought: set[int] = set()
         producer = self.static.producers.get(type_id)
         if producer is not None:
             bp_id, activity = producer
             spec = self.static.blueprints[bp_id].activities[activity]
             below_reactions = not (self.composites_only and activity == Activity.REACTION)
             for material in spec.materials:
-                if below_reactions and self.is_intermediate(material.type_id):
-                    found.add(material.type_id)
-                    found |= self._inputs_below(material.type_id)
+                m = material.type_id
+                info = self.static.types.get(m)
+                if info is not None and info.group_name in FUEL_GROUPS:
+                    bought.add(m)
+                elif self.is_intermediate(m):
+                    if below_reactions:
+                        found.add(m)
+                        found |= self._inputs_below(m)
+                        bought |= self._bought.get(m, frozenset())
+                    else:
+                        bought.add(m)
         result = frozenset(found)
         self._below[type_id] = result
+        self._bought[type_id] = frozenset(bought)
         return result
