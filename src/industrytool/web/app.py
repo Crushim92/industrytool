@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -68,6 +68,7 @@ from industrytool.esi.sso import (
     WALLETS_SCOPE,
     SsoError,
 )
+from industrytool.stock.jobs import on_the_way, week_report
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web import lines, weekly
 from industrytool.web.state import AppState, Row
@@ -542,8 +543,11 @@ def create_app(
         rows.sort()
         assigned = state.location_store().sites()
         names = state.location_store().names()
+        held = state.hangars()
+        coming = on_the_way(state.industry_jobs())
         hangars = []
-        for location_id, units in state.hangars().items():
+        for location_id in set(held) | set(coming):
+            units = held.get(location_id, Counter())
             value = sum((prices.get(t, Decimal(0)) * q for t, q in units.items()), Decimal(0))
             name = names.get(location_id, ("", 0.0))[0] or _unnamed(location_id)
             hangars.append(
@@ -554,6 +558,7 @@ def create_app(
                     sum(units.values()),
                     value,
                     assigned.get(location_id, ""),
+                    sum(coming.get(location_id, Counter()).values()),
                 )
             )
         hangars.sort(key=lambda h: (not h[5], -h[4]))
@@ -852,6 +857,77 @@ def create_app(
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
     # -- weekly routine ------------------------------------------------------------------
+
+    @app.get("/week", response_class=HTMLResponse)
+    def week_view(request: Request) -> HTMLResponse:
+        settings = state.settings
+        marks = settings.weekly.week_marks
+        now = datetime.now(UTC)
+        week = timedelta(days=7)
+        jobs = state.industry_jobs()
+        this = week_report(jobs, marks[-1] if marks else now - week, now)
+        last = None
+        if marks:
+            last = week_report(jobs, marks[-2] if len(marks) > 1 else marks[-1] - week, marks[-1])
+        standing = standing_project()
+        cycle = settings.slots.cycle_days
+        planned = []
+        for item in standing.items if standing else []:
+            days = Decimal((this.until - this.since).total_seconds()) / 86400
+            planned.append(
+                (
+                    item.type_id,
+                    item.units,
+                    int(item.units * days / cycle),
+                    this.made.get(item.type_id, 0),
+                    last.made.get(item.type_id, 0) if last else None,
+                )
+            )
+        in_plan = {item.type_id for item in standing.items} if standing else set()
+        other_made = sorted(
+            ((t, n) for t, n in this.made.items() if t not in in_plan), key=lambda x: -x[1]
+        )
+        sites = set(state.location_store().sites().values())
+        with state.lock:
+            prices = dict(state.prices.buy) if state.prices else {}
+        leftovers = []
+        for site, items in state.stock().items():
+            if site in sites:
+                for t, q in items.items():
+                    if t not in in_plan:
+                        leftovers.append((site, t, q, prices.get(t, Decimal(0)) * q))
+        leftovers.sort(key=lambda x: -x[3])
+        read = [
+            s.fetched_at
+            for s in state.snapshot_store().list()
+            if s.dataset == "jobs" and s.fetched_at
+        ]
+        static = state.static
+        return render(
+            request,
+            "week.html",
+            this=this,
+            last=last,
+            planned=planned,
+            other_made=other_made,
+            leftovers=leftovers[:40],
+            leftover_value=sum((x[3] for x in leftovers), Decimal(0)),
+            sites=sorted(sites),
+            standing=standing,
+            read_at=min(read) if read else None,
+            characters=bool(state.character_store().list()),
+            kinds=SlotKind,
+            names=({t: info.item.name for t, info in static.types.items()} if static else {}),
+            settings=settings,
+        )
+
+    @app.post("/week/done")
+    def week_done() -> Response:
+        """Start a new week: the Week page then counts from now."""
+        settings = state.settings.model_copy(deep=True)
+        settings.weekly.week_marks = [*settings.weekly.week_marks, datetime.now(UTC)][-8:]
+        state.save_settings(settings)
+        return RedirectResponse("/week", status_code=303)
 
     @app.get("/routine", response_class=HTMLResponse)
     def routine_view(request: Request, project: int = 0) -> HTMLResponse:
@@ -1353,6 +1429,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             # Chosen on the Weekly page, not here.
             "standing_project": current.weekly.standing_project,
             "benched": current.weekly.benched,
+            "week_marks": current.weekly.week_marks,
             "bench_weeks": int(form.get("weekly_bench_weeks") or 4),
             "categories": form.getlist("weekly_categories"),
             "techs": form.getlist("weekly_techs"),

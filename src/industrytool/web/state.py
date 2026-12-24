@@ -35,6 +35,7 @@ from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
+from industrytool.engine.types import Activity
 from industrytool.esi import EsiClient, HttpCache, character_data
 from industrytool.esi import characters as esi_characters
 from industrytool.esi.character_data import (
@@ -53,6 +54,7 @@ from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
 from industrytool.market.sales import OwnSales, own_sales
 from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
+from industrytool.stock import jobs as industry_jobs
 from industrytool.stock.assets import hangar_stock
 from industrytool.stock.parse import ParsedStock, parse_stock
 from industrytool.store import connect
@@ -494,15 +496,42 @@ class AppState:
                         del units[type_id]
         return {loc: units for loc, units in hangars.items() if units}
 
+    def industry_jobs(self) -> list[industry_jobs.Job]:
+        """Your characters' jobs, from the last read (see stock.jobs)."""
+        snapshots = self.snapshot_store()
+        static = self.static
+
+        def loaded(kind: str) -> list[list[dict[str, Any]]]:
+            return [
+                snapshots.load(s.kind, s.owner_id, s.dataset) or []
+                for s in snapshots.list()
+                if s.kind == kind and s.dataset == "jobs" and s.fetched_at is not None
+            ]
+
+        def units_per_run(blueprint_type_id: int, activity: Activity) -> int | None:
+            blueprint = static.blueprints.get(blueprint_type_id) if static else None
+            spec = blueprint.activities.get(activity) if blueprint else None
+            return spec.products[0].quantity if spec and spec.products else None
+
+        return industry_jobs.parse_jobs(
+            loaded(CHARACTER),
+            loaded(CORPORATION),
+            {c.character_id for c in self.character_store().list()},
+            units_per_run,
+        )
+
     def sync_stock(self) -> None:
-        """Replace each assigned build site's stock with its hangars' contents."""
+        """Replace each assigned build site's stock with its hangars' contents, plus
+        what running jobs there will deliver."""
         sites = self.location_store().sites()
         if not sites:
             return
         hangars = self.hangars()
+        coming = industry_jobs.on_the_way(self.industry_jobs())
         by_site: dict[str, Counter[int]] = {site: Counter() for site in sites.values()}
         for location_id, site in sites.items():
             by_site[site].update(hangars.get(location_id, Counter()))
+            by_site[site].update(coming.get(location_id, Counter()))
         stock = self._stock_store()
         for site, units in by_site.items():
             stock.save(site, dict(units))

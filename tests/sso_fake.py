@@ -102,6 +102,18 @@ class FakeLogin:
         return parse_qs(self.token_request().content.decode())
 
 
+def job(
+    job_id: int, status: str, start: str, end: str, runs: int = 1, installer: int = 90000001
+) -> dict[str, Any]:
+    """An industry job as ESI sends it: Damage Control II at the structure."""
+    return {
+        "job_id": job_id, "activity_id": 1, "status": status, "runs": runs,
+        "blueprint_type_id": 2049, "product_type_id": 2048,
+        "start_date": start, "end_date": end, "installer_id": installer,
+        "facility_id": STRUCTURE, "location_id": STRUCTURE, "output_location_id": STRUCTURE,
+    }  # fmt: skip
+
+
 class FakeEsi:
     """ESI's character, corporation and data routes. Logged-in routes need a token
     that ``login`` issued for that character; corporation routes need roles."""
@@ -114,7 +126,10 @@ class FakeEsi:
         # Logged-in routes and what they send; lists are paged two to a page if asked.
         self.data: dict[str, Any] = {
             f"{c}orders/": [{"order_id": 1}],
-            f"{c}industry/jobs/": [{"job_id": 1}, {"job_id": 2}],
+            f"{c}industry/jobs/": [
+                job(1, "delivered", "2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z"),
+                job(2, "active", "2026-12-20T00:00:00Z", "2099-01-01T00:00:00Z", runs=4),
+            ],
             f"{c}assets/": [
                 {
                     "item_id": n,
@@ -139,7 +154,13 @@ class FakeEsi:
             f"{c}skills/": {"skills": [{"skill_id": 3380}, {"skill_id": 3388}], "total_sp": 1},
             f"{c}blueprints/": [],
             f"{c}wallet/transactions/": [{"transaction_id": 7}],
-            f"{corp}industry/jobs/": [{"job_id": 10}, {"job_id": 11}, {"job_id": 12}],
+            f"{corp}industry/jobs/": [
+                job(10, "delivered", "2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z"),
+                job(11, "delivered", "2026-12-20T00:00:00Z", "2026-12-22T00:00:00Z"),
+                job(
+                    12, "delivered", "2026-12-20T00:00:00Z", "2026-12-22T00:00:00Z", installer=12345
+                ),  # another member's
+            ],
             **{f"{corp}wallets/{d}/transactions/": [{"transaction_id": d}] for d in range(1, 8)},
         }
 

@@ -6,7 +6,7 @@ settings stay readable; names are resolved against the SDE when used.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
@@ -120,6 +120,8 @@ class WeeklySettings(_Model):
     # until the date stored here (type id -> date), then may come back.
     bench_weeks: int = Field(default=4, ge=1, le=52)
     benched: dict[int, date] = {}
+    # When "Week done" was pressed, oldest first (the Week page; the last few kept).
+    week_marks: list[datetime] = []
 
     def is_benched(self, type_id: int, today: date) -> bool:
         until = self.benched.get(type_id)

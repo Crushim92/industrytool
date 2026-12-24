@@ -454,8 +454,12 @@ look profitable. Rows show "loading" until their history arrives.
          filtered to the user's characters by issued_by; corporation sales counted for
          the standing plan's items only), sold in 7 days, undercut, and weeks of unsold
          stock as a health signal (watch over 2, rotate over 4).
-       - 6c, Week done: made against planned, jobs finished per slot kind, leftovers;
-         running jobs' output counts as stock on its way.
+       - 6c, Week done: built 2026-12-24 (stock/jobs.py, the Week page). Jobs finished
+         and running per slot kind, made against the standing plan, other output, and
+         leftovers at build sites; Week done starts a new week (last 8 kept in
+         settings.weekly.week_marks). Running and uncollected jobs' output counts as
+         stock at the build site they run in. ESI's job lists say reactions are
+         activity 9.
 
 Each phase ends with `make check` passing, then a commit once the user approves it.
 

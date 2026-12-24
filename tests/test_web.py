@@ -1146,6 +1146,17 @@ def test_character_login(tmp_path: Path) -> None:
     assert f"{site} from EVE" in text(client.get("/stock").text)
     client.post("/stock/locations", data={"site_60003760": ""})
     assert site not in state.stock()
+    # The structure: 7 Pyerite in the hangar, and 4 Damage Control II still being built.
+    client.post("/stock/locations", data={"site_1035466617946": site})
+    assert state.stock()[site] == {35: 7, fx.MOD_T2: 4}
+
+    # The Week page: our jobs only (corporation job 12 is another member's).
+    week = text(client.get("/week").text)
+    assert "Running now 0 0 1" in week
+    assert "Damage Control II 4" in week  # left over: not in a standing plan here
+    client.post("/week/done")
+    assert len(state.settings.weekly.week_marks) == 1
+    assert "Finished last week" in text(client.get("/week").text)
 
     # A structure whose name failed before is tried again after a newer login.
     names = state.location_store()

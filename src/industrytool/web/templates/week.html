@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Week · The Black Book{% endblock %}
+{% macro period(r) %}{{ r.since.strftime('%a %d %b %H:%M') }} to {{ r.until.strftime('%a %d %b %H:%M') }} UTC{% endmacro %}
+{% block body %}
+<section class="panel">
+  <h2>This week</h2>
+  {% if not characters %}
+    <p>Log characters in on the <a href="/characters">Characters</a> page to see their jobs here.</p>
+  {% else %}
+  <p class="muted">{{ period(this) }}{% if not settings.weekly.week_marks %} (the last 7 days: Week done hasn't been pressed yet){% endif %}.
+    From your characters' jobs, and your corporations' jobs your characters installed, as of the
+    last read ({{ read_at | age }}; <a href="/characters">read again</a>).</p>
+  <form method="post" action="/week/done" class="inline" data-ask="Start a new week from now?" onsubmit="return confirm(this.dataset.ask)">
+    <button>Week done</button>
+  </form>
+  <p class="muted">Press it when you finish the week's logins: this week's numbers move to
+    "Last week" and a new week starts counting.</p>
+
+  <table class="compact">
+    <tr><th></th><th class="num">Reaction jobs</th><th class="num">Science jobs</th><th class="num">Manufacturing jobs</th></tr>
+    <tr><td>Finished this week</td>{% for k in [kinds.REACTION, kinds.SCIENCE, kinds.MANUFACTURING] %}<td class="num">{{ this.finished[k] }}</td>{% endfor %}</tr>
+    <tr><td>Running now</td>{% for k in [kinds.REACTION, kinds.SCIENCE, kinds.MANUFACTURING] %}<td class="num">{{ this.running[k] }}</td>{% endfor %}</tr>
+    {% if last %}<tr><td>Finished last week</td>{% for k in [kinds.REACTION, kinds.SCIENCE, kinds.MANUFACTURING] %}<td class="num">{{ last.finished[k] }}</td>{% endfor %}</tr>{% endif %}
+    <tr><td>Slots</td><td class="num">{{ settings.slots.reaction }}</td><td class="num">{{ settings.slots.science }}</td><td class="num">{{ settings.slots.manufacturing }}</td></tr>
+  </table>
+
+  {% if standing %}
+    <h3>Made against the standing plan: <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h3>
+    <table class="compact">
+      <tr><th>Item</th><th class="num">Per cycle</th><th class="num" title="Per cycle, for the days this week has run">Planned so far</th>
+        <th class="num">Made this week</th>{% if last %}<th class="num">Made last week</th>{% endif %}</tr>
+      {% for type_id, per_cycle, so_far, made, made_last in planned %}
+        <tr><td>{{ names.get(type_id, type_id) }}</td><td class="num">{{ '{:,}'.format(per_cycle) }}</td>
+          <td class="num">{{ '{:,}'.format(so_far) }}</td>
+          <td class="num {{ 'warn' if made < so_far }}">{{ '{:,}'.format(made) }}</td>
+          {% if last %}<td class="num">{{ '{:,}'.format(made_last) }}</td>{% endif %}</tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">No standing weekly plan: make one on the <a href="/weekly">Weekly</a> page to compare against.</p>
+  {% endif %}
+
+  {% if other_made %}
+    <h3>Other output this week</h3>
+    <p class="muted">Components, composites and anything else your finished jobs made.</p>
+    <table class="compact">
+      <tr><th>Item</th><th class="num">Units</th></tr>
+      {% for type_id, units in other_made[:40] %}<tr><td>{{ names.get(type_id, type_id) }}</td><td class="num">{{ '{:,}'.format(units) }}</td></tr>{% endfor %}
+    </table>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Left over at your build sites</h2>
+  {% if not sites %}
+    <p class="muted">No hangar feeds a build site yet: choose them on the <a href="/stock">Stock</a> page.</p>
+  {% else %}
+    <p class="muted">Stock at {{ sites | join(', ') }} besides the standing plan's own items:
+      hangars plus what running jobs will deliver. Every plan already uses it, so next week's
+      buy list is smaller by it. Worth {{ leftover_value | isk(0) }} at input prices.</p>
+    <table class="compact">
+      <tr><th>Site</th><th>Item</th><th class="num">Units</th><th class="num">Value</th></tr>
+      {% for site, type_id, units, value in leftovers %}
+        <tr><td>{{ site }}</td><td>{{ names.get(type_id, type_id) }}</td><td class="num">{{ '{:,}'.format(units) }}</td><td class="num">{{ value | isk(0) }}</td></tr>
+      {% endfor %}
+    </table>
+  {% endif %}
+</section>
+{% endblock %}

@@ -47,10 +47,11 @@
     what's there on every read, so don't paste into it.</p>
   <form method="post" action="/stock/locations">
     <table class="compact">
-      <tr><th>Location</th><th class="num">Items</th><th class="num">Units</th><th class="num">Value</th><th>Stock for</th></tr>
-      {% for name, location_id, kinds, units, value, site in hangars %}
+      <tr><th>Location</th><th class="num">Items</th><th class="num">Units</th><th class="num">Value</th>
+        <th class="num" title="Units your running jobs there will deliver; they count as stock too">From running jobs</th><th>Stock for</th></tr>
+      {% for name, location_id, kinds, units, value, site, coming in hangars %}
         <tr><td>{{ name }}</td><td class="num">{{ kinds }}</td><td class="num">{{ '{:,}'.format(units) }}</td>
-          <td class="num">{{ value | isk(0) }}</td>
+          <td class="num">{{ value | isk(0) }}</td><td class="num">{{ '{:,}'.format(coming) if coming else '' }}</td>
           <td><select name="site_{{ location_id }}">
             <option value="">none</option>
             {% for s, _, _, _ in summary %}<option {{ 'selected' if s == site }}>{{ s }}</option>{% endfor %}
