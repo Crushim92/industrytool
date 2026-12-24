@@ -201,11 +201,22 @@ class AppState:
         if market_changed:
             self.load_prices()
 
-    def catalog(self, *, assume_owned: bool = False) -> Catalog | None:
+    def catalog(
+        self, *, assume_owned: bool = False, always_build: Collection[int] = ()
+    ) -> Catalog | None:
+        """A catalog on the current data; ``always_build`` adds to the settings' Always build."""
         with self.lock:
             static, prices, settings = self.static, self.prices, self.settings
         if static is None or prices is None:
             return None
+        if always_build:
+            extra = [t for t in always_build if t not in settings.force_build]
+            settings = settings.model_copy(
+                update={
+                    "force_build": [*settings.force_build, *extra],
+                    "force_buy": [t for t in settings.force_buy if t not in set(always_build)],
+                }
+            )
         return Catalog(static, settings, prices, self.constants, assume_owned=assume_owned)
 
     def decryptor_names(self) -> list[str]:
@@ -428,7 +439,7 @@ class AppState:
 
     def plan(self, project: Project) -> PlannedProject | None:
         """Plan a project; every non-invented blueprint counts as owned."""
-        catalog = self.catalog(assume_owned=True)
+        catalog = self.catalog(assume_owned=True, always_build=project.always_build)
         if catalog is None:
             return None
         stock = self.stock()

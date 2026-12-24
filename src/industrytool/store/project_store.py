@@ -23,10 +23,18 @@ class Project:
     build_all: bool = False
     confidence: Decimal = Decimal(90)  # percent
     updated_at: float = 0.0
+    # Inputs this project always builds, whatever the settings' build-or-buy says
+    # (a production line's components and reactions).
+    always_build: list[int] = field(default_factory=list)
 
     def options(self) -> str:
         return json.dumps(
-            {"sites": self.sites, "build_all": self.build_all, "confidence": str(self.confidence)}
+            {
+                "sites": self.sites,
+                "build_all": self.build_all,
+                "confidence": str(self.confidence),
+                "always_build": self.always_build,
+            }
         )
 
 
@@ -75,6 +83,7 @@ class ProjectStore:
             bool(opts.get("build_all")),
             Decimal(opts.get("confidence", "90")),
             updated,
+            [int(t) for t in opts.get("always_build", [])],
         )
 
     def create(self, name: str) -> Project:

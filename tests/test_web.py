@@ -791,3 +791,25 @@ def test_weekly_changes_to_the_standing_plan(tmp_path: Path) -> None:
     after = {i.type_id: i.units for i in state.projects().get(project.project_id).items}
     assert after[fx.MOD_T2] == best[fx.MOD_T2]
     assert after[fx.REACTION_OUT] == 3000  # kept
+
+
+def test_a_project_always_builds_its_listed_inputs(tmp_path: Path) -> None:
+    """A project's always-build list beats the settings' Always buy, for that project only."""
+    from industrytool.catalog.planning import ProjectItem
+    from industrytool.store.project_store import Project
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    settings = state.settings.model_copy(deep=True)
+    settings.force_buy = [fx.MOD_T1]
+    state.save_settings(settings)
+
+    def built(project: Project) -> set[int]:
+        planned = state.plan(project)
+        assert planned is not None
+        return {s.item.type_id for s in planned.plan.steps}
+
+    items = [ProjectItem(fx.MOD_T2, 10, "best")]
+    assert fx.MOD_T1 not in built(Project(0, "Bought", items))
+    assert fx.MOD_T1 in built(Project(0, "Line", items, always_build=[fx.MOD_T1]))
+    assert state.settings.force_buy == [fx.MOD_T1]  # the settings are unchanged
