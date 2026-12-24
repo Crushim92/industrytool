@@ -818,6 +818,31 @@ def test_weekly_suggestion_is_cut_until_it_fits(
     assert sum(cut.allocation.steps.values()) < sum(full.allocation.steps.values())
 
 
+def test_weekly_candidates_are_costed_at_their_weekly_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from industrytool.web import weekly
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    monkeypatch.setattr(weekly, "start_sizing", lambda state: False)  # sized by hand below
+    assert not weekly.sizes_current(state)
+    assert "Still costing each candidate" in text(client.get("/weekly").text)
+
+    weekly._size_all(state)
+    assert weekly.sizes_current(state) and state.weekly_sizes
+    rows = {r.type_id: r for r in state.results.rows}
+    for type_id, size in state.weekly_sizes.items():
+        assert size.units >= 1
+        assert size.profit < rows[type_id].revenue  # per unit, after costs
+    assert set(state.weekly_sizes) <= set(rows)
+    assert "Still costing each candidate" not in text(client.get("/weekly").text)
+
+    # New settings make the sizes stale until they are costed again.
+    state.save_settings(state.settings.model_copy(deep=True))
+    assert not weekly.sizes_current(state)
+
+
 def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]

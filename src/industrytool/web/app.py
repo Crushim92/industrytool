@@ -718,6 +718,8 @@ def create_app(
     def weekly_view(request: Request) -> HTMLResponse:
         if state.needs_evaluation():
             state.start_evaluate()
+        elif not state.jobs["evaluate"].running:
+            weekly.start_sizing(state)
         changes = weekly_changes()
         suggestion = changes.target if changes else weekly_suggestion()
         static = state.static
@@ -726,6 +728,7 @@ def create_app(
             "weekly.html",
             suggestion=suggestion,
             changes=changes,
+            sized=weekly.sizes_current(state),
             names=({t: info.item.name for t, info in static.types.items()} if static else {}),
             settings=state.settings,
         )

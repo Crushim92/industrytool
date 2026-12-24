@@ -139,6 +139,15 @@ class JobStatus:
     total: int = 0
 
 
+@dataclass(frozen=True)
+class Sized:
+    """An item planned at its weekly size: the real costs at that quantity."""
+
+    units: int
+    profit: Decimal  # per unit
+    cash: Decimal  # per unit: purchases, order depth, job fees and hauling in
+
+
 @dataclass
 class Results:
     rows: list[Row] = field(default_factory=list)
@@ -163,7 +172,12 @@ class AppState:
             "prices": JobStatus(),
             "history": JobStatus(),
             "sde": JobStatus(),
+            "sizing": JobStatus(),
         }
+        # The weekly candidates costed at their weekly size (see web.weekly), and the
+        # (results, settings) versions they were costed for.
+        self.weekly_sizes: dict[int, Sized] = {}
+        self.weekly_sizes_for: tuple[float | None, int] | None = None
         self._stop = threading.Event()
         self.load_static()
         self.load_prices()
@@ -294,6 +308,10 @@ class AppState:
 
         threading.Thread(target=runner, name=name, daemon=True).start()
         return True
+
+    def start_job(self, name: str, message: str, target: Callable[[], None]) -> bool:
+        """Run ``target`` in the background as job ``name``; False if it's running."""
+        return self._run(name, message, target)
 
     def start_evaluate(self) -> bool:
         return self._run("evaluate", "Costing every item", self._evaluate_all)

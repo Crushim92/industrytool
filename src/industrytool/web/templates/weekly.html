@@ -20,6 +20,11 @@
     <p class="muted">The item table hasn't been costed yet{% if jobs.evaluate.running %}: costing now, reload in a few seconds{% endif %}.</p>
   {% else %}
     {% set found = suggestion.candidates %}
+    {% if not sized %}
+      <div class="notice">Still costing each candidate at its weekly size{% if jobs.sizing.running and jobs.sizing.total %} ({{ jobs.sizing.done }}/{{ jobs.sizing.total }}){% endif %}.
+        Until then the numbers below come from the item table's one-unit costs, which miss what a week's
+        worth costs (thin sell orders for inputs, hauling). Reload in a minute.</div>
+    {% endif %}
     <p class="muted">{{ found.chosen | length }} items to choose from.
       {% if found.filtered %}{{ found.filtered }} profitable item{{ 's are' if found.filtered != 1 else ' is' }} outside the "Build only" filter.{% endif %}
       {% if found.no_history %}{{ found.no_history }} profitable item{{ 's have' if found.no_history != 1 else ' has' }} no market history yet, so {{ 'they' if found.no_history != 1 else 'it' }} can't be sized:

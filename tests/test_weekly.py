@@ -8,8 +8,8 @@ from decimal import Decimal as D
 from industrytool.catalog.settings import Settings
 from industrytool.engine.schedule import SlotKind
 from industrytool.market.signals import MarketSignals
-from industrytool.web.state import Row
-from industrytool.web.weekly import candidates, limits, rescaled, screen
+from industrytool.web.state import Row, Sized
+from industrytool.web.weekly import candidates, limits, rescaled, screen, with_sizes
 
 
 def row(type_id: int, **extra: object) -> Row:
@@ -143,3 +143,23 @@ def test_rescaled_multiplies_each_items_isk() -> None:
     twice = rescaled(found, D(2))
     assert [c.capital for c in twice.chosen] == [2 * c.capital for c in found.chosen]
     assert [c.profit for c in twice.chosen] == [c.profit for c in found.chosen]
+
+
+def test_weekly_sizes_replace_the_one_unit_costs() -> None:
+    settings = Settings()
+    rows = [row(1), row(2), row(3, units_per_job=10), row(4)]
+    found = candidates(rows, settings)
+    sizes = {
+        1: Sized(30, profit=D(5), cash=D(80)),  # 50 a step of 10, not 200
+        2: Sized(30, profit=D(-1), cash=D(80)),  # loses money at its weekly size
+        3: Sized(30, profit=D(1), cash=D(80)),  # 10 a job, under the minimum
+    }  # 4 isn't sized yet: kept on the table's numbers
+    sized = with_sizes(found, sizes, settings)
+    by_id = {c.type_id: c for c in sized.chosen}
+    assert set(by_id) == {1, 4}
+    assert by_id[1].profit == 50
+    # 800 a step, out for 3 days of building plus a cycle: 2 batches at once.
+    assert by_id[1].capital == 1600
+    assert by_id[4] == next(c for c in found.chosen if c.type_id == 4)
+    assert sized.screened == {"loses money at its weekly size": 1, "little profit per job": 1}
+    assert with_sizes(found, {}, settings) == found

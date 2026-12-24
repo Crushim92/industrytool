@@ -346,7 +346,8 @@ look profitable. Rows show "loading" until their history arrives.
    - **B. History and depth.** Region history (own 100/min throttle, cached a day, lazy,
      profitable rows first): average units sold per day and a trend. Hub order price levels
      stored (new migration). Inputs priced by walking the sell orders at the planned
-     quantity; days to sell = units / (share x daily volume), share a setting (default 15%).
+     quantity; days to sell = units / (share x daily volume), share a setting (default 15%, 5% since
+     2026-12-24).
      Built 2026-12-22 in four steps: B1 history (market/history.py, Data page button, Sold/day
      column; fetching is manual, like price refresh, so the app never calls ESI unasked);
      B2 sell price levels stored at each refresh (cheapest 100 per item); B3 the Plan page
@@ -374,13 +375,42 @@ look profitable. Rows show "loading" until their history arrives.
      D2 candidates from the Items table (needs market history; capital held for lead time
      plus one cycle) and a Weekly section in Settings (capital 20b, item share 25%, 3
      changes); D3 the Weekly page checks the pick with the real planner and scheduler and
-     cuts it until it fits (at most 4 rounds), then "Replace the standing plan" saves it as a
+     cuts it until it fits (at most 4 rounds; 6 since item 10), then "Replace the standing plan" saves it as a
      project; D4 the standing plan's diff: at most N item changes (singles, then pairs) that
      move it furthest towards the best plan, checked the same way, and "Apply these changes".
      Not yet: swap-based local search beyond the diff, candidate filters, per-character
      slots. Nothing here has been checked against live ESI data yet.
 
    Out of scope: reading jobs or assets (needs SSO), price prediction, supercapitals.
+
+10. **A standing T2 operation that rotates what doesn't sell.** Decided with the user on
+    2026-12-24, after research on their real data (10 characters, 100 slots of each kind,
+    20b ISK, 300 ISK/m3 hauling each way, Jita sell orders). Findings that shape it: ISK
+    is the limit, not slots (peak ISK runs about 4x a week's spend); each item is sold at
+    5% of its weekly Jita sales (the market share default is now 5%), so a setup is about
+    a dozen T2 modules and ships; items worth fewer than ~4M per job cost more clicks than
+    they earn; building the components and composites while buying the reaction products
+    below them keeps about 16 reactions for a little less profit.
+
+    Steps, in this order (the user chose to defer the manual parts to character login):
+    1. **The Weekly page picks like the research.** Built 2026-12-24: market screen
+       (market/signals.py: price over its 30-day average, days of supply listed, days
+       traded, sales trend) and a minimum profit per job for invented items, each a
+       setting; rigs left out; "buy intermediate materials" saves the build/buy choices
+       on the standing project. The item table costs one unit, which misses a week's
+       costs (thin sell orders for inputs, hauling), so each candidate is planned again at
+       its weekly size in a background job and the Weekly page uses those numbers; when
+       the real peak ISK is over the estimate, items' ISK is rescaled and the plan picked
+       again instead of shrinking every item. On the user's data it picks 14 items making
+       about 2.2b a week on 19b, close to the research's 2.3b on 19.8b.
+    2. **Health check** on each standing item from the market signals: OK, watch, or
+       rotate out, with the reason.
+    3. **Rotation**: rotating an item out benches it for some weeks; the weekly changes
+       replace it, preferring items that use components and reactions already run.
+    4. **Weekly routine view**: what to start on reaction day, invention day and each
+       build day, what to buy and what to sell.
+    5. **Character login (EVE SSO)**, then unsold tracking and "Week done" (leftovers into
+       stock) from the characters' orders, jobs and assets.
 
 Each phase ends with `make check` passing, then a commit once the user approves it.
 

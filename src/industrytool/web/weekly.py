@@ -13,7 +13,7 @@ at most its lead time plus one cycle.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
@@ -35,7 +35,7 @@ from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
 from industrytool.market.signals import MarketSignals
 from industrytool.store.project_store import Project
-from industrytool.web.state import AppState, Row
+from industrytool.web.state import AppState, Row, Sized
 
 DAY = Decimal(86400)
 
@@ -120,6 +120,105 @@ def candidates(
     return Candidates(tuple(chosen), by_id, no_history, flagged, filtered, dict(screened))
 
 
+# -- costing the candidates at their weekly size -------------------------------------
+
+# The item table costs one unit. At a week's worth an item can cost far more: its
+# inputs' sell orders run thin (the planner then builds them, from bought materials
+# that must be hauled), so candidates are planned again at their market-capped size.
+
+
+def sizes_current(state: AppState) -> bool:
+    """Whether the stored weekly sizes were costed for the current table and settings."""
+    with state.lock:
+        return state.weekly_sizes_for == (state.results.computed_at, state.settings_version)
+
+
+def start_sizing(state: AppState) -> bool:
+    """Cost the weekly candidates at their weekly size in the background, if due."""
+    if sizes_current(state) or not state.results.rows:
+        return False
+    return state.start_job(
+        "sizing", "Costing weekly candidates at their weekly size", lambda: _size_all(state)
+    )
+
+
+def _size_all(state: AppState) -> None:
+    with state.lock:
+        rows = list(state.results.rows)
+        settings = state.settings
+        key = (state.results.computed_at, state.settings_version)
+    job = state.jobs["sizing"]
+
+    def progress(done: int, total: int) -> None:
+        job.done, job.total = done, total
+
+    sizes = size_candidates(state, settings, rows, progress)
+    with state.lock:
+        if key == (state.results.computed_at, state.settings_version):
+            state.weekly_sizes, state.weekly_sizes_for = sizes, key
+
+
+def size_candidates(
+    state: AppState,
+    settings: Settings,
+    rows: Iterable[Row],
+    progress: Callable[[int, int], None] = lambda done, total: None,
+) -> dict[int, Sized]:
+    """Plan each candidate alone at its weekly size: what the market takes in a cycle."""
+    rows = list(rows)
+    found = candidates(rows, settings, state.market_signals(settings, rows))
+    sizes: dict[int, Sized] = {}
+    total = len(found.chosen)
+    for i, c in enumerate(found.chosen):
+        units = c.max_steps * c.units_per_step
+        if units < 1:  # the market takes less than one step a cycle
+            progress(i + 1, total)
+            continue
+        try:
+            planned = _plan(state, settings, [ProjectItem(c.type_id, units, BEST)])
+        except PlanError:
+            planned = None
+        if planned is not None and planned.profit_cash is not None and units:
+            cash = planned.cash_cost + planned.shipping_in
+            sizes[c.type_id] = Sized(units, planned.profit_cash / units, cash / units)
+        progress(i + 1, total)
+    return sizes
+
+
+def with_sizes(found: Candidates, sizes: Mapping[int, Sized], settings: Settings) -> Candidates:
+    """``found`` with each sized candidate's profit and ISK taken from its weekly size.
+
+    Items that lose money at that size, or make too little per job, are left out.
+    """
+    if not sizes:
+        return found
+    cycle_days = settings.slots.cycle_days
+    minimum = settings.weekly.min_profit_per_job
+    screened: Counter[str] = Counter(found.screened)
+    kept: list[Candidate] = []
+    for c in found.chosen:
+        size = sizes.get(c.type_id)
+        if size is None:
+            kept.append(c)
+            continue
+        row = found.rows[c.type_id]
+        if size.profit <= 0:
+            screened["loses money at its weekly size"] += 1
+            continue
+        if minimum and row.units_per_job and size.profit * row.units_per_job < minimum:
+            screened["little profit per job"] += 1
+            continue
+        hold_days = (row.lead_days or Decimal(0)) + cycle_days
+        kept.append(
+            replace(
+                c,
+                profit=size.profit * c.units_per_step,
+                capital=capital_per_step(size.cash * c.units_per_step, hold_days, cycle_days),
+            )
+        )
+    return replace(found, chosen=tuple(kept), screened=dict(screened))
+
+
 def limits(settings: Settings) -> Limits:
     slots = settings.slots
     return Limits(
@@ -172,6 +271,8 @@ def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggest
     """Allocate, then check with the planner and scheduler, cutting until it fits."""
     rows = list(rows)
     found = candidates(rows, settings, state.market_signals(settings, rows))
+    if sizes_current(state):
+        found = with_sizes(found, state.weekly_sizes, settings)
     lim = limits(settings)
     allocation = allocate(found.chosen, lim)
     planned: PlannedProject | None = None
