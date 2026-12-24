@@ -855,6 +855,46 @@ def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
     assert state.settings.weekly.standing_project is not None
 
 
+def test_rotating_an_item_out_of_the_standing_plan(tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    standing = state.settings.weekly.standing_project
+    assert "Rotate out" in client.get("/weekly").text
+
+    r = client.post("/weekly/rotate", data={"type_id": str(fx.SHIP)}, follow_redirects=False)
+    assert r.status_code == 303
+    project = state.projects().get(standing)
+    assert [i.type_id for i in project.items] == [fx.MOD_T2]
+    today = datetime.now(UTC).date()
+    assert state.settings.weekly.benched == {fx.SHIP: today + timedelta(weeks=4)}
+    page = text(client.get("/weekly").text)
+    assert "Rotated out" in page and "Rifter" in page.split("Rotated out")[1]
+    # It isn't suggested again while benched.
+    from industrytool.web import weekly
+
+    again = weekly.suggest(state, state.settings, state.results.rows)
+    assert fx.SHIP not in again.allocation.steps
+    assert again.candidates.screened.get("rotated out") == 1
+
+    # Saving the settings form keeps the bench; the bench length is a setting.
+    fields = dict(form_fields(client.get("/settings").text, "/settings"))
+    fields["weekly_bench_weeks"] = "2"
+    client.post(
+        "/settings",
+        content=urlencode(list(fields.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert state.settings.weekly.bench_weeks == 2
+    assert fx.SHIP in state.settings.weekly.benched
+
+    client.post("/weekly/unbench", data={"type_id": str(fx.SHIP)})
+    assert state.settings.weekly.benched == {}
+    assert "Rotated out" not in text(client.get("/weekly").text)
+
+
 def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]

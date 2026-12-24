@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal as D
 
 from industrytool.catalog.settings import Settings
@@ -163,3 +164,14 @@ def test_weekly_sizes_replace_the_one_unit_costs() -> None:
     assert by_id[4] == next(c for c in found.chosen if c.type_id == 4)
     assert sized.screened == {"loses money at its weekly size": 1, "little profit per job": 1}
     assert with_sizes(found, {}, settings) == found
+
+
+def test_rotated_out_items_stay_out_until_their_date() -> None:
+    settings = Settings()
+    settings.weekly.benched = {2: date(2027, 1, 21)}
+    rows = [row(1), row(2)]
+    during = candidates(rows, settings, today=date(2027, 1, 20))
+    assert [c.type_id for c in during.chosen] == [1]
+    assert during.screened == {"rotated out": 1}
+    after = candidates(rows, settings, today=date(2027, 1, 21))
+    assert [c.type_id for c in after.chosen] == [1, 2]

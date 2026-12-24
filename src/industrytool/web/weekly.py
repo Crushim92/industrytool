@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from industrytool.catalog.lines import Intermediates
@@ -73,8 +74,13 @@ def candidates(
     rows: Iterable[Row],
     settings: Settings,
     market: Mapping[int, MarketSignals] | None = None,
+    today: date | None = None,
 ) -> Candidates:
-    """Allocator candidates from ``rows``. With ``market``, the market screen applies."""
+    """Allocator candidates from ``rows``. With ``market``, the market screen applies.
+
+    Items rotated out (benched) until after ``today`` are left out.
+    """
+    today = today or datetime.now(UTC).date()
     cycle_days = settings.slots.cycle_days
     share = settings.market.market_share
     chosen: list[Candidate] = []
@@ -90,6 +96,9 @@ def candidates(
             continue
         if row.flags or not row.obtainable or row.type_id in settings.blacklist:
             flagged += 1
+            continue
+        if settings.weekly.is_benched(row.type_id, today):
+            screened["rotated out"] += 1
             continue
         if not row.units_per_day:
             no_history += 1
@@ -267,14 +276,21 @@ def project_items(allocation: Allocation, found: Candidates) -> list[ProjectItem
     ]
 
 
-def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggestion:
-    """Allocate, then check with the planner and scheduler, cutting until it fits."""
+def suggest(
+    state: AppState, settings: Settings, rows: Iterable[Row], standing: Project | None = None
+) -> Suggestion:
+    """Allocate, then check with the planner and scheduler, cutting until it fits.
+
+    With a ``standing`` plan, items whose components and composites it already
+    builds rank higher, so changes keep the same reactions and components running.
+    """
     rows = list(rows)
     found = candidates(rows, settings, state.market_signals(settings, rows))
     if sizes_current(state):
         found = with_sizes(found, state.weekly_sizes, settings)
+    prefer = fit_preference(state, settings, found, standing) if standing else None
     lim = limits(settings)
-    allocation = allocate(found.chosen, lim)
+    allocation = allocate(found.chosen, lim, prefer)
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     problem = ""
@@ -302,10 +318,32 @@ def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggest
             scale = schedule.peak_capital / allocation.capital if allocation.capital else Decimal(1)
             if schedule.peak_capital > settings.weekly.capital and scale > RESCALE:
                 found = rescaled(found, scale)
-                allocation = allocate(found.chosen, lim)
+                allocation = allocate(found.chosen, lim, prefer)
                 continue
         allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
     return Suggestion(allocation, found, planned, schedule, MAX_ROUNDS, False, problem)
+
+
+# Each component or composite an item needs that the standing plan doesn't build
+# lowers its rank by this much (1 / (1 + share x new inputs)).
+NEW_INPUT_COST = Decimal("0.1")
+
+
+def fit_preference(
+    state: AppState, settings: Settings, found: Candidates, standing: Project
+) -> dict[int, Decimal]:
+    """Ranking weight per candidate: lower the more new intermediates it needs."""
+    static = state.static
+    if static is None or not standing.items:
+        return {}
+    chain = Intermediates(static, composites_only=settings.weekly.buy_intermediates)
+    known: set[int] = set()
+    for item in standing.items:
+        known |= chain.made_for(item.type_id)
+    return {
+        c.type_id: 1 / (1 + NEW_INPUT_COST * len(chain.made_for(c.type_id) - known))
+        for c in found.chosen
+    }
 
 
 def rescaled(found: Candidates, scale: Decimal) -> Candidates:
@@ -401,7 +439,7 @@ def standing_changes(
 ) -> Changes:
     """At most ``max_changes`` changes to ``standing``, towards the best plan from scratch."""
     rows = list(rows)
-    target = suggest(state, settings, rows)
+    target = suggest(state, settings, rows, standing)
     found = target.candidates
     by_id = {c.type_id: c for c in found.chosen}
     current = {

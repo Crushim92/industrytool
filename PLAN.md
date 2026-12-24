@@ -411,6 +411,12 @@ look profitable. Rows show "loading" until their history arrives.
        20% under, 50%, 20 days, under 10 days, or losing money at its weekly size.
     3. **Rotation**: rotating an item out benches it for some weeks; the weekly changes
        replace it, preferring items that use components and reactions already run.
+       Built 2026-12-24: "Rotate out" on each standing item removes it from the standing
+       project and benches it (Settings: weeks, default 4; the dates live in the weekly
+       settings); benched items are left out of suggestions and listed with "Allow again
+       now". With a standing plan, the allocator ranks each candidate down by 10% per
+       component or composite the plan doesn't already build (a ranking weight, not a
+       profit change), so changes keep the same chains running.
     4. **Weekly routine view**: what to start on reaction day, invention day and each
        build day, what to buy and what to sell.
     5. **Character login (EVE SSO)**, then unsold tracking and "Week done" (leftovers into

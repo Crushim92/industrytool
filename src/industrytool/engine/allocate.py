@@ -87,11 +87,21 @@ def capital_per_step(cash: Decimal, hold_days: Decimal, cycle_days: Decimal) -> 
     return cash * max(1, math.ceil(hold_days / cycle_days))
 
 
-def allocate(candidates: Sequence[Candidate], limits: Limits) -> Allocation:
+def allocate(
+    candidates: Sequence[Candidate],
+    limits: Limits,
+    preference: Mapping[int, Decimal] | None = None,
+) -> Allocation:
+    """Fill the limits, best candidates first.
+
+    ``preference`` multiplies an item's ranking score (not its profit), e.g. to favour
+    items that fit a running operation; items not in it count 1.
+    """
     weights = _scarcity(candidates, limits)
+    prefer = preference or {}
     ranked = sorted(
         (c for c in candidates if c.profit > 0 and c.max_steps > 0),
-        key=lambda c: (-_score(c, weights, limits), c.type_id),
+        key=lambda c: (-_score(c, weights, limits) * prefer.get(c.type_id, Decimal(1)), c.type_id),
     )
     left = {k: limits.capacity(k) for k in SlotKind}
     capital_left = limits.capital

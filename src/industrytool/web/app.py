@@ -6,6 +6,7 @@ import time
 from collections import defaultdict
 from collections.abc import Iterable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -735,6 +736,11 @@ def create_app(
             changes=changes,
             sized=weekly.sizes_current(state),
             health=health,
+            benched=sorted(
+                (t, until)
+                for t, until in state.settings.weekly.benched.items()
+                if until > datetime.now(UTC).date()
+            ),
             names=({t: info.item.name for t, info in static.types.items()} if static else {}),
             settings=state.settings,
         )
@@ -753,6 +759,30 @@ def create_app(
             )
         state.projects().save(project)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
+
+    @app.post("/weekly/rotate")
+    def weekly_rotate(type_id: int = Form(...)) -> Response:
+        """Take an item out of the standing plan and bench it for some weeks."""
+        settings = state.settings.model_copy(deep=True)
+        today = datetime.now(UTC).date()
+        settings.weekly.benched = {
+            t: until for t, until in settings.weekly.benched.items() if until > today
+        }
+        settings.weekly.benched[type_id] = today + timedelta(weeks=settings.weekly.bench_weeks)
+        standing = standing_project()
+        if standing is not None:
+            standing.items = [i for i in standing.items if i.type_id != type_id]
+            state.projects().save(standing)
+        state.save_settings(settings)
+        return RedirectResponse("/weekly", status_code=303)
+
+    @app.post("/weekly/unbench")
+    def weekly_unbench(type_id: int = Form(...)) -> Response:
+        """Let a rotated-out item be suggested again now."""
+        settings = state.settings.model_copy(deep=True)
+        if settings.weekly.benched.pop(type_id, None) is not None:
+            state.save_settings(settings)
+        return RedirectResponse("/weekly", status_code=303)
 
     @app.post("/weekly/send")
     def weekly_send() -> Response:
@@ -1155,6 +1185,8 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "max_changes": int(form.get("weekly_max_changes") or 3),
             # Chosen on the Weekly page, not here.
             "standing_project": current.weekly.standing_project,
+            "benched": current.weekly.benched,
+            "bench_weeks": int(form.get("weekly_bench_weeks") or 4),
             "categories": form.getlist("weekly_categories"),
             "techs": form.getlist("weekly_techs"),
             "skip_rigs": bool(form.get("weekly_skip_rigs")),

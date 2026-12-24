@@ -166,3 +166,11 @@ def test_steps_fill_whole_logins_only() -> None:
     result = allocate([cand(1, 10, r=2)], weekly_reactions(3))
     assert result.steps == {1: 10}
     assert result.limited_by == {1: "reaction"}
+
+
+def test_a_preference_reorders_but_keeps_profit() -> None:
+    # Room for one of the two; 2 is a little better, but 1 is preferred twice over.
+    items = [cand(1, 90, m=7), cand(2, 100, m=7)]
+    assert set(allocate(items, limits(m=1)).steps) == {2}
+    chosen = allocate(items, limits(m=1), {1: D(2)})
+    assert set(chosen.steps) == {1} and chosen.profit == 90

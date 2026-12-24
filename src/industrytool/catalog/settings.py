@@ -6,6 +6,7 @@ settings stay readable; names are resolved against the SDE when used.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
@@ -115,6 +116,14 @@ class WeeklySettings(_Model):
     # Build the plan's components and composites, buy the reaction products below them:
     # far fewer reactions to run for a little less profit.
     buy_intermediates: bool = True
+    # Rotation: an item rotated out of the standing plan is left out of suggestions
+    # until the date stored here (type id -> date), then may come back.
+    bench_weeks: int = Field(default=4, ge=1, le=52)
+    benched: dict[int, date] = {}
+
+    def is_benched(self, type_id: int, today: date) -> bool:
+        until = self.benched.get(type_id)
+        return until is not None and today < until
 
     def wants(self, category: str, tech: str, group: str = "") -> bool:
         """Whether the weekly plan may sell an item of this category, tech level and group."""
