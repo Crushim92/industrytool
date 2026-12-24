@@ -12,9 +12,16 @@ Then it plans builds from your stockpiles.
   components, and every reaction from moon goo to composites.
 - **Plan:** pick items and units. It pools shared components, uses stock first, and lists the
   build order, invention attempts, a buy list (Multibuy format) and a haul list per build site.
-- **Stock:** paste a hangar per build site.
+- **Stock:** paste a hangar per build site, or take it from your characters' hangars in EVE.
+- **Weekly:** suggests a standing weekly operation that fits your ISK and job slots, and shows
+  how each item's market (and your own sales) is doing, so items can be rotated out.
+- **Routine:** what to start on each day of the week once the operation is running.
+- **Week:** jobs finished and running, output against the plan, what to list and reprice, and
+  what's left over. **Week done** starts the next week.
+- **Characters:** optional EVE login, read only, for jobs, orders, assets, skills, blueprints and
+  wallet transactions, of the characters and their corporations.
 
-It runs on your own machine (127.0.0.1) and doesn't need an EVE login. Skills, facilities and
+It runs on your own machine (127.0.0.1). Without an EVE login, skills, slots, facilities and
 blueprint ME/TE are entered on the Settings page.
 
 **Status:** working test version. Check a build in the in-game industry window before committing
@@ -57,6 +64,42 @@ Open http://127.0.0.1:8000. Before trusting the numbers:
    for the most promising items. It runs in the background within CCP's rate limit.
 
 Data is stored in `data/`, and your config in `config/config.yaml`. Neither is committed.
+
+## Character login (optional)
+
+Logging characters in lets the app read their industry jobs, market orders, assets, skills,
+blueprints and wallet transactions, and their corporation's where their roles allow. It only
+reads; it can't change anything in the game.
+
+1. At https://developers.eveonline.com/ go to **Applications**, then **Create New Application**.
+   Connection type: **Authentication & API Access**. Callback URL:
+   `http://127.0.0.1:8000/sso/callback`. Tick these scopes and no others:
+
+   ```
+   esi-markets.read_character_orders.v1      esi-markets.read_corporation_orders.v1
+   esi-industry.read_character_jobs.v1       esi-industry.read_corporation_jobs.v1
+   esi-assets.read_assets.v1                 esi-assets.read_corporation_assets.v1
+   esi-skills.read_skills.v1                 esi-corporations.read_blueprints.v1
+   esi-characters.read_blueprints.v1         esi-wallet.read_corporation_wallets.v1
+   esi-wallet.read_character_wallet.v1       esi-characters.read_corporation_roles.v1
+   esi-universe.read_structures.v1
+   ```
+
+2. Copy the app's **Client ID** into `config/config.yaml` under `sso: client_id:` and restart.
+   The app logs in with PKCE, so it never needs the client secret: don't put it anywhere.
+3. On the **Characters** page, click **Add character** once per character.
+4. On the **Stock** page, choose which hangars are each build site's stock. On the **Settings**
+   page, tick "from my characters" for skills, slots and blueprints if you want those too.
+
+Corporation data needs an in-game role as well: Accountant or Trader for market orders,
+Factory_Manager for industry jobs, Director for assets and blueprints, Accountant or
+Junior_Accountant for wallets. One character with the role covers the whole corporation; the
+Characters page shows who can read what.
+
+Logins are kept in the local database (`data/`, readable only by your user) and used only to
+call EVE's servers. Characters are read every hour while the app runs. To cut the app off,
+remove the character on the Characters page and revoke it at
+https://community.eveonline.com/support/third-party-applications/.
 
 ## Command line
 
