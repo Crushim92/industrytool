@@ -75,3 +75,10 @@ def test_losing_money_or_no_history() -> None:
     assert health(fine(), D(-5)).status == Status.ROTATE
     assert health(None).status == Status.WATCH
     assert health(None).reasons == ("no market history",)
+
+
+def test_weeks_of_your_own_output_unsold() -> None:
+    assert health(fine(), weeks_unsold=D(2)).status == Status.OK
+    assert health(fine(), weeks_unsold=D("2.5")).reasons == ("2.5 weeks of your output unsold",)
+    assert health(fine(), weeks_unsold=D("2.5")).status == Status.WATCH
+    assert health(fine(), weeks_unsold=D(5)).status == Status.ROTATE

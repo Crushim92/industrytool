@@ -449,7 +449,8 @@ look profitable. Rows show "loading" until their history arrives.
          (packaged and stacked only); each hangar can feed one build site, whose
          stockpile is then replaced on every read. Station names are public; structure
          names need esi-universe.read_structures.v1, added to the login scopes.
-       - 6b, unsold tracking: own and corporation sell orders (corporation orders
+       - 6b, unsold tracking: built 2026-12-24 (market/sales.py, the Weekly page's
+         health table). Own and corporation sell orders (corporation orders
          filtered to the user's characters by issued_by; corporation sales counted for
          the standing plan's items only), sold in 7 days, undercut, and weeks of unsold
          stock as a health signal (watch over 2, rotate over 4).

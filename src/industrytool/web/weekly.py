@@ -34,6 +34,7 @@ from industrytool.engine.allocate import (
 )
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
+from industrytool.market.sales import OwnSales
 from industrytool.market.signals import Health, MarketSignals, Status, health
 from industrytool.store.project_store import Project
 from industrytool.web.state import AppState, Row, Sized
@@ -485,6 +486,9 @@ class ItemHealth:
     health: Health
     signals: MarketSignals | None
     share: Decimal | None  # of the item's sales over a cycle
+    # Your own orders, sales and hangars: None when no character is logged in.
+    sales: OwnSales | None = None
+    weeks_unsold: Decimal | None = None
 
 
 def standing_health(
@@ -496,18 +500,23 @@ def standing_health(
     signals = state.market_signals(settings, rows)
     sizes = state.weekly_sizes if sizes_current(state) else {}
     cycle = settings.slots.cycle_days
+    sales = state.own_sales(settings, wanted)
     order = {Status.ROTATE: 0, Status.WATCH: 1, Status.OK: 2}
     out = []
     for item in standing.items:
         sig = signals.get(item.type_id)
         size = sizes.get(item.type_id)
+        mine = None if sales is None else sales.get(item.type_id, OwnSales())
+        unsold = mine.weeks_unsold(Decimal(item.units) * 7 / cycle) if mine else None
         out.append(
             ItemHealth(
                 item.type_id,
                 item.units,
-                health(sig, size.profit if size else None),
+                health(sig, size.profit if size else None, unsold),
                 sig,
                 Decimal(item.units) / (sig.units_per_day * cycle) if sig else None,
+                mine,
+                unsold,
             )
         )
     return sorted(out, key=lambda h: (order[h.health.status], -h.units))

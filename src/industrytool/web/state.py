@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -49,6 +50,7 @@ from industrytool.esi.client import CircuitOpenError, EsiError
 from industrytool.esi.sso import LoginRefused, LoginStarts, Sso
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
+from industrytool.market.sales import OwnSales, own_sales
 from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
 from industrytool.stock.assets import hangar_stock
@@ -255,6 +257,34 @@ class AppState:
                     transport=self.sso_transport,
                 )
             return self._sso
+
+    def own_sales(self, settings: Settings, items: Collection[int]) -> dict[int, OwnSales] | None:
+        """Your sales per item (see market.sales); None when no character is logged in.
+        ``items`` are the standing plan's: corporation sales count for those only."""
+        characters = self.character_store().list()
+        if not characters:
+            return None
+        snapshots = self.snapshot_store()
+
+        def loaded(kind: str, dataset: str) -> list[list[dict[str, Any]]]:
+            return [
+                snapshots.load(s.kind, s.owner_id, s.dataset) or []
+                for s in snapshots.list()
+                if s.kind == kind and s.dataset == dataset and s.fetched_at is not None
+            ]
+
+        return own_sales(
+            character_orders=loaded(CHARACTER, "orders"),
+            corporation_orders=loaded(CORPORATION, "orders"),
+            character_ids={c.character_id for c in characters},
+            character_transactions=loaded(CHARACTER, "transactions"),
+            corporation_transactions=loaded(CORPORATION, "transactions"),
+            corporation_items=items,
+            hangars=self.hangars(),
+            hub=settings.market.station_id,
+            cheapest=self._market_store().cheapest_sells(settings.market),
+            now=datetime.now(UTC),
+        )
 
     def _stock_store(self) -> StockStore:
         return StockStore(connect(self.db_path))

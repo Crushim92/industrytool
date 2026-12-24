@@ -61,7 +61,13 @@ from industrytool.esi.character_data import (
     CORPORATION_DATASETS,
 )
 from industrytool.esi.characters import corporation_reads
-from industrytool.esi.sso import CHARACTER_SCOPES, CORPORATION_ROLES, SsoError
+from industrytool.esi.sso import (
+    CHARACTER_SCOPES,
+    CORPORATION_ROLES,
+    ORDERS_SCOPE,
+    WALLETS_SCOPE,
+    SsoError,
+)
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web import lines, weekly
 from industrytool.web.state import AppState, Row
@@ -776,6 +782,8 @@ def create_app(
             changes=changes,
             sized=weekly.sizes_current(state),
             health=health,
+            own=any(h.sales is not None for h in health),
+            unread=_unread_sales(state),
             benched=sorted(
                 (t, until)
                 for t, until in state.settings.weekly.benched.items()
@@ -1065,6 +1073,20 @@ def create_app(
         return RedirectResponse("/data", status_code=303)
 
     return app
+
+
+def _unread_sales(state: AppState) -> list[str]:
+    """Corporations whose orders or wallets no logged-in character can read."""
+    gaps = []
+    for corp in corporation_reads(state.character_store().list()):
+        missing = [
+            CORPORATION_ROLES[scope][0]
+            for scope in (ORDERS_SCOPE, WALLETS_SCOPE)
+            if not corp.readers[scope]
+        ]
+        if missing:
+            gaps.append(f"{corp.name}: {' and '.join(missing)}")
+    return gaps
 
 
 def _unnamed(location_id: int) -> str:

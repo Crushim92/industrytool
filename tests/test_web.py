@@ -855,6 +855,24 @@ def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
     assert section.count("no market history") == 2 and section.count("Watch") >= 2
     assert "Damage Control II" in section and "Rifter" in section
     assert state.settings.weekly.standing_project is not None
+    assert "Weeks unsold" not in section  # no character logged in
+
+    # A logged-in character with Damage Control IIs listed and in a hangar.
+    project = state.settings.weekly.standing_project
+    units = {i.type_id: i.units for i in state.projects().get(project).items}
+    state.character_store().save(1, "Pilot", "o", [], "r")
+    snapshots = state.snapshot_store()
+    snapshots.save("character", 1, "orders", [
+        {"order_id": 1, "type_id": fx.MOD_T2, "volume_remain": units[fx.MOD_T2] * 2,
+         "price": 1.0, "location_id": fx.JITA_STATION}], 1, read_by=1)  # fmt: skip
+    snapshots.save("character", 1, "assets", [
+        {"item_id": 5, "location_id": fx.JITA_STATION, "location_flag": "Hangar",
+         "type_id": fx.MOD_T2, "quantity": units[fx.MOD_T2] * 3, "is_singleton": False}],
+        1, read_by=1)  # fmt: skip
+    section = text(client.get("/weekly").text).split("Health of the standing plan")[1]
+    assert "Weeks unsold" in section
+    # 2 cycles listed and 3 in the hangar, at a 7-day cycle: 5 weeks unsold.
+    assert "5.0 weeks of your output unsold" in section
 
 
 def test_rotating_an_item_out_of_the_standing_plan(tmp_path: Path) -> None:

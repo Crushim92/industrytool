@@ -82,17 +82,28 @@ SALES_BELOW = (Decimal("0.7"), Decimal("0.5"))  # last 7 days' sales / 30-day av
 LISTED_OVER = (Decimal(12), Decimal(20))  # days of sales already on sell orders
 TRADED_UNDER = (20, 10)  # days traded of the last 30
 CROWDED_OVER = 15  # sell price levels within 2% of the cheapest: watch only
+# Your own unsold units (listed and in hangars), in weeks of the plan's output.
+UNSOLD_WEEKS_OVER = (Decimal(2), Decimal(4))
 
 
-def health(signals: MarketSignals | None, profit_per_unit: Decimal | None = None) -> Health:
+def health(
+    signals: MarketSignals | None,
+    profit_per_unit: Decimal | None = None,
+    weeks_unsold: Decimal | None = None,
+) -> Health:
     """Whether to keep selling an item: OK, watch it, or rotate it out, and why.
 
     ``profit_per_unit`` is its profit at its weekly size, when known.
+    ``weeks_unsold`` is your own unsold stock in weeks of output, when characters
+    are logged in (see market.sales).
     """
     rotate: list[str] = []
     watch: list[str] = []
     if profit_per_unit is not None and profit_per_unit <= 0:
         rotate.append("loses money at its weekly size")
+    if weeks_unsold is not None and weeks_unsold > UNSOLD_WEEKS_OVER[0]:
+        reason = f"{weeks_unsold:.1f} weeks of your output unsold"
+        (rotate if weeks_unsold > UNSOLD_WEEKS_OVER[1] else watch).append(reason)
     if signals is None:
         watch.append("no market history")
     else:

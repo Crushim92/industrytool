@@ -48,7 +48,13 @@
   <h2>Health of the standing plan</h2>
   <p class="muted">How each item's market is doing, from the last price refresh and market history.
     <b>Watch</b>: keep selling but look again next week. <b>Rotate out</b>: the market has turned
-    against it. Refresh prices and history before deciding.</p>
+    against it. Refresh prices and history before deciding.
+    {% if own %}Your own columns come from the last read on the <a href="/characters">Characters</a>
+    page: more than 2 weeks of output unsold means watch, more than 4 rotate out.{% endif %}</p>
+  {% if own and unread %}
+    <div class="notice">Not counted, as no logged-in character has the role to read them:
+      {{ unread | join('; ') }}. Corporation orders your characters placed still count.</div>
+  {% endif %}
   <table class="compact">
     <tr><th>Item</th><th>Status</th><th class="num">Units/cycle</th>
       <th class="num" title="Your units per cycle as a share of what the region sells in a cycle">Share</th>
@@ -56,6 +62,14 @@
       <th class="num" title="Last 7 days' sales over the 30-day average">Sales vs avg</th>
       <th class="num" title="Units on sell orders, in days of sales">Days listed</th>
       <th class="num" title="Sell prices within 2% of the cheapest">Close sellers</th>
+      {% if own %}
+      <th class="num" title="Units on your open sell orders">Listed</th>
+      <th class="num" title="Your orders at the market hub priced above its cheapest sell (at the last price refresh)">Undercut</th>
+      <th class="num" title="Units in your hangars, not listed">In hangars</th>
+      <th class="num" title="Units you sold in the last 7 days">Sold 7d</th>
+      <th class="num" title="Average price of those sales">Avg sale</th>
+      <th class="num" title="Listed and hangar units, in weeks of the plan's output">Weeks unsold</th>
+      {% endif %}
       <th>Why</th><th></th></tr>
     {% for h in health %}
       {% set sig = h.signals %}
@@ -67,6 +81,14 @@
         <td class="num">{{ '{:.0%}'.format(sig.trend) if sig and sig.trend is not none else '' }}</td>
         <td class="num">{{ '{:.1f}'.format(sig.days_listed) if sig and sig.days_listed is not none else '' }}</td>
         <td class="num">{{ sig.near_best if sig else '' }}</td>
+        {% if own %}{% set m = h.sales %}
+        <td class="num">{{ '{:,}'.format(m.listed) if m else '' }}</td>
+        <td class="num {{ 'warn' if m and m.undercut }}">{{ '{} of {}'.format(m.undercut, m.orders) if m and m.orders else '' }}</td>
+        <td class="num">{{ '{:,}'.format(m.in_hangars) if m else '' }}</td>
+        <td class="num">{{ '{:,}'.format(m.sold) if m else '' }}</td>
+        <td class="num">{{ m.average_price | isk(0) if m and m.average_price is not none else '' }}</td>
+        <td class="num">{{ '{:.1f}'.format(h.weeks_unsold) if h.weeks_unsold is not none else '' }}</td>
+        {% endif %}
         <td>{{ h.health.reasons | join('; ') }}</td>
         <td><form method="post" action="/weekly/rotate" class="inline">
           <input type="hidden" name="type_id" value="{{ h.type_id }}">

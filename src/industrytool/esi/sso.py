@@ -54,6 +54,8 @@ CORPORATION_SCOPES = (
     "esi-wallet.read_corporation_wallets.v1",
 )
 SCOPES = CHARACTER_SCOPES + CORPORATION_SCOPES
+ORDERS_SCOPE = "esi-markets.read_corporation_orders.v1"
+WALLETS_SCOPE = "esi-wallet.read_corporation_wallets.v1"
 # What each corporation read shows, and the in-game roles that allow it (any one).
 # From ESI's spec (x-required-roles).
 CORPORATION_ROLES: dict[str, tuple[str, tuple[str, ...]]] = {

@@ -158,6 +158,16 @@ class MarketStore:
     def fetched_at(self) -> dict[str, float]:
         return dict(self._db.execute("SELECT dataset, fetched_at FROM fetch_log").fetchall())
 
+    def cheapest_sells(self, market: MarketSettingsModel) -> dict[int, Decimal]:
+        """The market's cheapest sell price per type, from the last price refresh."""
+        location = market.station_id if market.station_id is not None else REGION_WIDE
+        rows = self._db.execute(
+            "SELECT type_id, best_sell FROM order_books "
+            "WHERE region_id = ? AND location_id = ? AND best_sell IS NOT NULL",
+            (market.region_id, location),
+        )
+        return {type_id: Decimal(price) for type_id, price in rows}
+
     def prices(self, market: MarketSettingsModel) -> Prices:
         adjusted: dict[int, Decimal] = {}
         average: dict[int, Decimal] = {}
