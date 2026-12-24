@@ -43,6 +43,7 @@ from industrytool.engine.pooled import PooledCost, needs_pooling, pooled_cost
 from industrytool.engine.types import Activity, Facility, Item
 
 _RELIC_CATEGORY = 34
+_T1_META_NAMES = frozenset({"Tech I", "Structure Tech I"})
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,11 @@ class Catalog:
             **prices.sell,
             **custom,
         }
+        # Meta groups of plain T1 items, which NPCs sell blueprints for ("Structure
+        # Tech I" for Upwell rigs and modules); a type with none counts as T1 too.
+        self._t1_meta: frozenset[int | None] = frozenset(
+            {None, *(g for g, name in static.meta_groups.items() if name in _T1_META_NAMES)}
+        )
         self.force = {t: Decision.BUY for t in settings.force_buy} | {
             t: Decision.BUILD for t in settings.force_build
         }
@@ -184,7 +190,7 @@ class Catalog:
         info = self.static.types.get(bp_id)
         if not (info and info.published and info.market_group_id is not None):
             return False
-        if info.meta_group_id not in (None, 1):
+        if info.meta_group_id not in self._t1_meta:
             return False
         bp = self.static.blueprints.get(bp_id)
         spec = bp.activities.get(Activity.MANUFACTURING) if bp else None
@@ -194,7 +200,7 @@ class Catalog:
             return False
         product = self.static.types.get(spec.products[0].type_id)
         return bool(
-            product and product.meta_group_id in (None, 1) and product.variation_parent is None
+            product and product.meta_group_id in self._t1_meta and product.variation_parent is None
         )
 
     def blueprint_access(

@@ -177,6 +177,22 @@ def test_faction_blueprint_is_not_assumed_owned(static: StaticData) -> None:
     assert {e.info.item.type_id: e for e in owned.entries()}[fx.FACTION_MOD].obtainable
 
 
+def test_structure_tech_i_blueprints_are_npc_sold(static: StaticData) -> None:
+    """Upwell rigs and modules have their own T1 meta group ("Structure Tech I")."""
+    import copy
+    from dataclasses import replace
+
+    structure = copy.copy(static)
+    structure.meta_groups = {**static.meta_groups, 54: "Structure Tech I"}
+    structure.types = dict(static.types)
+    for t in (fx.MOD_T1, fx.MOD_T1_BP):
+        structure.types[t] = replace(static.types[t], meta_group_id=54)
+    assert Catalog(structure, ec_settings(), PRICES, GAME).is_npc_seeded(fx.MOD_T1_BP)
+    # Without the name it's an unknown meta group: not taken as NPC-sold.
+    del structure.meta_groups[54]
+    assert not Catalog(structure, ec_settings(), PRICES, GAME).is_npc_seeded(fx.MOD_T1_BP)
+
+
 def test_invention_needs_a_t1_blueprint_you_can_get(static: StaticData) -> None:
     """A T2 invented from an LP-store T1 blueprint isn't obtainable unless you own it."""
     lp_store = ec_settings(not_npc_seeded=[fx.MOD_T1_BP])
