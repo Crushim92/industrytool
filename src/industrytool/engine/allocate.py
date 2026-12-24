@@ -13,6 +13,12 @@ unit of the resources they use, each resource weighted by how scarce it is
 limit it hits. Limits per item: its market (a share of daily sales over the
 cycle) and a share of the ISK; overall: slots per kind and ISK.
 
+Logins: where jobs of a kind start only at logins (say weekly reactions and
+invention), each item's time on that kind is rounded up to whole logins,
+since its jobs hold their slots until the next one. An item that needs two
+hours of invention a week still takes a science slot for the week, so small
+items score low and the plan settles on fewer, bigger ones.
+
 Pure: plain numbers in, plain numbers out.
 """
 
@@ -42,9 +48,24 @@ class Limits:
     cycle: Decimal  # seconds
     capital: Decimal  # ISK tied up at most
     max_item_share: Decimal = Decimal(1)  # of the capital, per item
+    # Seconds between logins per kind; kinds left out start jobs whenever a slot frees.
+    logins: Mapping[SlotKind, Decimal] = field(default_factory=dict)
 
     def capacity(self, kind: SlotKind) -> Decimal:
         return self.slots.get(kind, 0) * self.cycle
+
+    def held(self, kind: SlotKind, seconds: Decimal) -> Decimal:
+        """Slot time ``seconds`` of one item's jobs take, rounded up to whole logins."""
+        every = self.logins.get(kind)
+        if not every or seconds <= 0:
+            return seconds
+        return math.ceil(seconds / every) * every
+
+    def most_steps(self, kind: SlotKind, per_step: Decimal, left: Decimal) -> Decimal:
+        """Most steps of ``per_step`` seconds whose held time fits in ``left``."""
+        every = self.logins.get(kind)
+        usable = math.floor(left / every) * every if every else left
+        return Decimal(usable) / per_step
 
 
 @dataclass(frozen=True)
@@ -84,7 +105,7 @@ def allocate(candidates: Sequence[Candidate], limits: Limits) -> Allocation:
             bounds["item share"] = item_cap / c.capital
         for kind, seconds in c.work.items():
             if seconds > 0:
-                bounds[str(kind)] = left[kind] / seconds
+                bounds[str(kind)] = limits.most_steps(kind, seconds, left[kind])
         reason, most = min(bounds.items(), key=lambda kv: kv[1])
         n = int(most)  # whole steps only
         if n < 1:
@@ -93,24 +114,35 @@ def allocate(candidates: Sequence[Candidate], limits: Limits) -> Allocation:
         limited_by[c.type_id] = reason
         capital_left -= c.capital * n
         for kind, seconds in c.work.items():
-            left[kind] -= seconds * n
-    return _total(candidates, steps, limited_by)
+            left[kind] -= limits.held(kind, seconds * n)
+    return _total(candidates, steps, limited_by, limits)
 
 
-def shrink(allocation: Allocation, candidates: Sequence[Candidate], share: Decimal) -> Allocation:
+def shrink(
+    allocation: Allocation,
+    candidates: Sequence[Candidate],
+    share: Decimal,
+    limits: Limits | None = None,
+) -> Allocation:
     """``allocation`` with every item cut to ``share`` of its steps (rounded down)."""
     steps = {t: int(n * share) for t, n in allocation.steps.items()}
-    return _total(candidates, {t: n for t, n in steps.items() if n > 0}, allocation.limited_by)
+    kept = {t: n for t, n in steps.items() if n > 0}
+    return _total(candidates, kept, allocation.limited_by, limits)
 
 
 def _total(
-    candidates: Sequence[Candidate], steps: Mapping[int, int], limited_by: Mapping[int, str]
+    candidates: Sequence[Candidate],
+    steps: Mapping[int, int],
+    limited_by: Mapping[int, str],
+    limits: Limits | None = None,
 ) -> Allocation:
+    """Totals of ``steps``; with ``limits``, slot time is rounded up to whole logins."""
     by_id = {c.type_id: c for c in candidates}
     work: dict[SlotKind, Decimal] = {}
     for t, n in steps.items():
         for kind, seconds in by_id[t].work.items():
-            work[kind] = work.get(kind, Decimal(0)) + seconds * n
+            used = limits.held(kind, seconds * n) if limits else seconds * n
+            work[kind] = work.get(kind, Decimal(0)) + used
     return Allocation(
         steps=dict(steps),
         profit=sum((by_id[t].profit * n for t, n in steps.items()), Decimal(0)),
@@ -130,7 +162,8 @@ def _scarcity(candidates: Sequence[Candidate], limits: Limits) -> dict[str, Deci
         if c.profit <= 0 or c.max_steps <= 0:
             continue
         for kind, seconds in c.work.items():
-            wanted[str(kind)] = wanted.get(str(kind), Decimal(0)) + seconds * c.max_steps
+            held = limits.held(kind, seconds * c.max_steps)
+            wanted[str(kind)] = wanted.get(str(kind), Decimal(0)) + held
         wanted["capital"] = wanted.get("capital", Decimal(0)) + c.capital * c.max_steps
     have = {str(k): limits.capacity(k) for k in SlotKind} | {"capital": limits.capital}
     return {
@@ -140,14 +173,19 @@ def _scarcity(candidates: Sequence[Candidate], limits: Limits) -> dict[str, Deci
 
 
 def _score(c: Candidate, weights: Mapping[str, Decimal], limits: Limits) -> Decimal:
-    """Profit per step over the weighted share of each resource one step uses."""
+    """Profit per step over the weighted share of each resource one step uses.
+
+    Slot time per step is taken at the item's full market size, rounded up to
+    whole logins and spread over its steps.
+    """
     use = Decimal(0)
     for kind, seconds in c.work.items():
         capacity = limits.capacity(kind)
         if seconds > 0:
             if not capacity:
                 return Decimal("-Infinity")  # needs a slot kind there is none of
-            use += weights.get(str(kind), Decimal(0)) * seconds / capacity
+            per_step = limits.held(kind, seconds * c.max_steps) / c.max_steps
+            use += weights.get(str(kind), Decimal(0)) * per_step / capacity
     if limits.capital and c.capital > 0:
         use += weights.get("capital", Decimal(0)) * c.capital / limits.capital
     return c.profit / use if use else Decimal("Infinity")
@@ -211,7 +249,7 @@ def limited_changes(
             applied.append(Change(t, current.get(t, 0), pending.pop(t)))
             working[t] = applied[-1].after
     steps = {t: n for t, n in working.items() if n > 0 and t in by_id}
-    return _total(candidates, steps, {}), tuple(applied)
+    return _total(candidates, steps, {}, limits), tuple(applied)
 
 
 def _profit(steps: Mapping[int, int], by_id: Mapping[int, Candidate]) -> Decimal:
@@ -226,7 +264,7 @@ def _overrun(steps: Mapping[int, int], by_id: Mapping[int, Candidate], limits: L
         if c is None:
             continue
         for kind, seconds in c.work.items():
-            use[str(kind)] = use.get(str(kind), Decimal(0)) + seconds * n
+            use[str(kind)] = use.get(str(kind), Decimal(0)) + limits.held(kind, seconds * n)
         use["capital"] = use.get("capital", Decimal(0)) + c.capital * n
         item_cap = limits.capital * limits.max_item_share
         if c.capital * n > item_cap:

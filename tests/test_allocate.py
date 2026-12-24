@@ -130,3 +130,39 @@ def test_items_no_longer_candidates_can_only_be_dropped() -> None:
     result, changes = limited_changes({99: 5}, {1: 3}, items, limits(m=1), max_changes=5)
     assert {(c.type_id, c.after) for c in changes} == {(1, 3)}  # dropping 99 gains nothing
     assert result.steps == {1: 3}  # 99 has no numbers, so it isn't in the totals
+
+
+# -- logins -------------------------------------------------------------------------
+
+
+def weekly_reactions(r: int) -> Limits:
+    return Limits({R: r}, WEEK, D(10**12), logins={R: WEEK})
+
+
+def test_a_job_holds_its_slot_until_the_next_login() -> None:
+    lim = weekly_reactions(1)
+    assert lim.held(R, DAY) == WEEK  # a day's reaction keeps the slot all week
+    assert lim.held(R, 8 * DAY) == 2 * WEEK
+    assert lim.held(M, DAY) == DAY  # no logins for manufacturing: as is
+
+
+def test_small_items_lose_to_one_that_fills_the_week() -> None:
+    # Two reaction slots, logins weekly. Item 1 sells 1 step (1 day) and makes 60;
+    # item 2 makes 40 a day-step and sells 7. Per slot-day item 1 looks better (60
+    # vs 40), but its day holds a slot for the week: 60 a slot-week against 280.
+    items = [cand(1, 60, r=1, max_steps=1), cand(2, 40, r=1, max_steps=7)]
+    result = allocate(items, weekly_reactions(1))
+    assert result.steps == {2: 7}
+    assert result.work[R] == WEEK
+    # With a second slot, both fit: each holds one for the week.
+    result = allocate(items, weekly_reactions(2))
+    assert result.steps == {1: 1, 2: 7}
+    assert result.work[R] == 2 * WEEK
+
+
+def test_steps_fill_whole_logins_only() -> None:
+    # 3 slots a week; one step is 2 days. 3 slot-weeks hold 10 steps (20 days),
+    # since 11 would need 22 days: a fourth week.
+    result = allocate([cand(1, 10, r=2)], weekly_reactions(3))
+    assert result.steps == {1: 10}
+    assert result.limited_by == {1: "reaction"}

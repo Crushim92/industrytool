@@ -98,6 +98,7 @@ def limits(settings: Settings) -> Limits:
         cycle=slots.cycle_days * DAY,
         capital=settings.weekly.capital,
         max_item_share=settings.weekly.max_item_share,
+        logins=slots.logins(),
     )
 
 
@@ -134,7 +135,8 @@ def project_items(allocation: Allocation, found: Candidates) -> list[ProjectItem
 def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggestion:
     """Allocate, then check with the planner and scheduler, cutting until it fits."""
     found = candidates(rows, settings)
-    allocation = allocate(found.chosen, limits(settings))
+    lim = limits(settings)
+    allocation = allocate(found.chosen, lim)
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     problem = ""
@@ -156,7 +158,7 @@ def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggest
             problem, cut = _overrun(schedule, settings)
             if not problem:
                 return Suggestion(allocation, found, planned, schedule, n, True)
-        allocation = shrink(allocation, found.chosen, cut * MARGIN)
+        allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
     return Suggestion(allocation, found, planned, schedule, MAX_ROUNDS, False, problem)
 
 
