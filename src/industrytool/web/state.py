@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -33,6 +33,7 @@ from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
+from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
 from industrytool.stock.parse import ParsedStock, parse_stock
 from industrytool.store import connect
@@ -85,6 +86,14 @@ class Row:
     lead_days: Decimal | None = None
     units_per_day: Decimal | None = None  # sold in the hub's region; None = not fetched
     days_to_sell: Decimal | None = None  # the row's quantity at our market share
+    units_per_job: int | None = None  # an invented item: units from one copy's runs
+
+    @property
+    def profit_per_job(self) -> Decimal | None:
+        """Profit from one manufacturing job of an invented item; None otherwise."""
+        if self.units_per_job is None or self.profit is None or not self.quantity:
+            return None
+        return self.profit / self.quantity * self.units_per_job
 
     @property
     def mostly_excess(self) -> bool:
@@ -170,6 +179,19 @@ class AppState:
 
     def _market_store(self) -> MarketStore:
         return MarketStore(connect(self.db_path))
+
+    def market_signals(self, settings: Settings, rows: Iterable[Row]) -> dict[int, MarketSignals]:
+        """Market signals for the rows that have market history (see market.signals)."""
+        ids = [r.type_id for r in rows if r.units_per_day]
+        store = self._market_store()
+        market = settings.market
+        prices = self.prices
+        return market_signals(
+            ids,
+            store.history(market.region_id),
+            store.sell_levels(market, ids),
+            prices.sell if prices is not None else {},
+        )
 
     def _stock_store(self) -> StockStore:
         return StockStore(connect(self.db_path))
@@ -614,6 +636,11 @@ def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:
         custom_runs=catalog.settings.runs.get(info.item.type_id, 1) != 1,
         units_per_day=sold_per_day,
         days_to_sell=days_to_sell(ev.quantity, sold_per_day, catalog.settings.market.market_share),
+        units_per_job=(
+            result.invention.runs_per_success * (ev.quantity // ev.plan.runs)
+            if result.invention and ev.plan.runs
+            else None
+        ),
         manufacturing_days=slots.manufacturing / DAY,
         reaction_days=slots.reaction / DAY,
         science_days=slots.science / DAY,
@@ -629,7 +656,7 @@ def history_queue(
     now: float,
     max_age_seconds: float,
     limit: int,
-    wanted: Callable[[str, str], bool] = lambda category, tech: True,
+    wanted: Callable[[str, str, str], bool] = lambda category, tech, group: True,
 ) -> list[int]:
     """Items to fetch market history for, most useful first, at most ``limit``.
 
@@ -649,7 +676,7 @@ def history_queue(
     profitable = [r for r in candidates if r.type_id not in favorites and r.profit and r.profit > 0]
     profitable.sort(
         key=lambda r: (
-            r.obtainable and not r.flags and wanted(r.category, r.tech),
+            r.obtainable and not r.flags and wanted(r.category, r.tech, r.group),
             r.isk_per_slot_day or Decimal(0),
         ),
         reverse=True,

@@ -738,6 +738,10 @@ def create_app(
             return RedirectResponse("/weekly", status_code=303)
         project = changes.standing
         project.items = changes.items()
+        if state.settings.weekly.buy_intermediates:
+            project.always_build, project.always_buy = weekly.chain_choices(
+                state, state.settings, (i.type_id for i in project.items)
+            )
         state.projects().save(project)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
@@ -751,6 +755,9 @@ def create_app(
         project = store.create(f"Weekly plan {time.strftime('%Y-%m-%d', time.gmtime())}")
         project.items = suggestion.items()
         project.confidence = Decimal(0)  # a running operation: expected invention attempts
+        project.always_build, project.always_buy = weekly.chain_choices(
+            state, state.settings, (i.type_id for i in project.items)
+        )
         store.save(project)
         settings = state.settings.model_copy(deep=True)
         settings.weekly.standing_project = project.project_id
@@ -1141,6 +1148,13 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "standing_project": current.weekly.standing_project,
             "categories": form.getlist("weekly_categories"),
             "techs": form.getlist("weekly_techs"),
+            "skip_rigs": bool(form.get("weekly_skip_rigs")),
+            "max_price_premium": dec("weekly_max_premium_pct", "110") / 100,
+            "max_days_listed": dec("weekly_max_days_listed", "12"),
+            "min_days_traded": int(form.get("weekly_min_days_traded") or 20),
+            "min_trend": dec("weekly_min_trend_pct", "60") / 100,
+            "min_profit_per_job": dec("weekly_min_profit_per_job", "4000000").to_integral_value(),
+            "buy_intermediates": bool(form.get("weekly_buy_intermediates")),
         },
         blueprints={k: v.model_dump() for k, v in overrides.items()},
         owned_blueprints=owned,

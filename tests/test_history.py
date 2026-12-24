@@ -216,7 +216,7 @@ def test_history_queue_puts_wanted_items_first() -> None:
     rows = [row(1, 100, per_day=50), replace(row(2, 100, per_day=5), tech="II")]
     queue = history_queue(
         rows, set(), {}, now=0, max_age_seconds=1, limit=10,
-        wanted=lambda category, tech: tech == "II",
+        wanted=lambda category, tech, group: tech == "II",
     )  # fmt: skip
     assert queue == [2, 1]
 

@@ -12,13 +12,15 @@ at most its lead time plus one cycle.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
+from industrytool.catalog.lines import Intermediates
 from industrytool.catalog.planning import BEST, PlannedProject, ProjectItem
 from industrytool.catalog.scheduling import PlanSchedule, TooManyJobs, schedule_plan, sell_days
-from industrytool.catalog.settings import Settings
+from industrytool.catalog.settings import Settings, WeeklySettings
 from industrytool.engine.allocate import (
     Allocation,
     Candidate,
@@ -31,6 +33,7 @@ from industrytool.engine.allocate import (
 )
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
+from industrytool.market.signals import MarketSignals
 from industrytool.store.project_store import Project
 from industrytool.web.state import AppState, Row
 
@@ -44,19 +47,45 @@ class Candidates:
     no_history: int  # profitable rows left out: market history not fetched
     flagged: int  # profitable rows left out: flags, or blueprint not owned
     filtered: int = 0  # profitable rows left out: not in the "Build only" filter
+    # Profitable rows the market screen or the profit-per-job minimum left out, by reason.
+    screened: dict[str, int] = field(default_factory=dict)
 
 
-def candidates(rows: Iterable[Row], settings: Settings) -> Candidates:
+def screen(row: Row, signals: MarketSignals | None, weekly: WeeklySettings) -> str | None:
+    """Why the weekly plan should leave ``row`` out, or None to keep it."""
+    per_job = row.profit_per_job
+    if weekly.min_profit_per_job and per_job is not None and per_job < weekly.min_profit_per_job:
+        return "little profit per job"
+    if signals is None:
+        return None
+    if weekly.max_price_premium and (signals.premium or 0) > weekly.max_price_premium:
+        return "price above its 30-day average"
+    if weekly.max_days_listed and (signals.days_listed or 0) > weekly.max_days_listed:
+        return "too much already listed"
+    if signals.days_traded < weekly.min_days_traded:
+        return "not traded most days"
+    if signals.trend is not None and signals.trend < weekly.min_trend:
+        return "sales falling"
+    return None
+
+
+def candidates(
+    rows: Iterable[Row],
+    settings: Settings,
+    market: Mapping[int, MarketSignals] | None = None,
+) -> Candidates:
+    """Allocator candidates from ``rows``. With ``market``, the market screen applies."""
     cycle_days = settings.slots.cycle_days
     share = settings.market.market_share
     chosen: list[Candidate] = []
     by_id: dict[int, Row] = {}
     wanted = settings.weekly.wants
     no_history = flagged = filtered = 0
+    screened: Counter[str] = Counter()
     for row in rows:
         if not row.profit or row.profit <= 0 or not row.quantity or row.cost is None:
             continue
-        if not wanted(row.category, row.tech):
+        if not wanted(row.category, row.tech, row.group):
             filtered += 1
             continue
         if row.flags or not row.obtainable or row.type_id in settings.blacklist:
@@ -64,6 +93,10 @@ def candidates(rows: Iterable[Row], settings: Settings) -> Candidates:
             continue
         if not row.units_per_day:
             no_history += 1
+            continue
+        why = screen(row, market.get(row.type_id) if market is not None else None, settings.weekly)
+        if why:
+            screened[why] += 1
             continue
         if None in (row.manufacturing_days, row.reaction_days, row.science_days, row.lead_days):
             continue
@@ -84,7 +117,7 @@ def candidates(rows: Iterable[Row], settings: Settings) -> Candidates:
             )
         )
         by_id[row.type_id] = row
-    return Candidates(tuple(chosen), by_id, no_history, flagged, filtered)
+    return Candidates(tuple(chosen), by_id, no_history, flagged, filtered, dict(screened))
 
 
 def limits(settings: Settings) -> Limits:
@@ -105,7 +138,10 @@ def limits(settings: Settings) -> Limits:
 # -- checking a suggestion against the real planner and scheduler ---------------------
 
 # Rounds of check-and-cut before giving up; each cut aims straight at the limit.
-MAX_ROUNDS = 4
+MAX_ROUNDS = 6
+# Re-pick with rescaled ISK when the real peak is this far over the estimate; closer
+# than that, cutting every item a little is enough.
+RESCALE = Decimal("1.1")
 # Cut a little more than the overrun, so rounding doesn't land just over again.
 MARGIN = Decimal("0.97")
 
@@ -134,7 +170,8 @@ def project_items(allocation: Allocation, found: Candidates) -> list[ProjectItem
 
 def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggestion:
     """Allocate, then check with the planner and scheduler, cutting until it fits."""
-    found = candidates(rows, settings)
+    rows = list(rows)
+    found = candidates(rows, settings, state.market_signals(settings, rows))
     lim = limits(settings)
     allocation = allocate(found.chosen, lim)
     planned: PlannedProject | None = None
@@ -144,7 +181,7 @@ def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggest
         if not allocation.steps:
             return Suggestion(allocation, found, None, None, n, False, "nothing to build")
         try:
-            planned = _plan(state, project_items(allocation, found))
+            planned = _plan(state, settings, project_items(allocation, found))
             if planned is None:
                 return Suggestion(allocation, found, None, None, n, False, "no prices loaded")
             days = sell_days(planned, state.prices, settings.market.market_share)
@@ -158,13 +195,55 @@ def suggest(state: AppState, settings: Settings, rows: Iterable[Row]) -> Suggest
             problem, cut = overrun(schedule, settings)
             if not problem:
                 return Suggestion(allocation, found, planned, schedule, n, True)
+            # The ISK estimate (lead time plus a cycle) runs low when the login rhythm
+            # and selling stretch a batch: re-pick with every item's ISK scaled by how
+            # far off it was, so the weakest items drop out instead of all shrinking.
+            scale = schedule.peak_capital / allocation.capital if allocation.capital else Decimal(1)
+            if schedule.peak_capital > settings.weekly.capital and scale > RESCALE:
+                found = rescaled(found, scale)
+                allocation = allocate(found.chosen, lim)
+                continue
         allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
     return Suggestion(allocation, found, planned, schedule, MAX_ROUNDS, False, problem)
 
 
-def _plan(state: AppState, items: list[ProjectItem]) -> PlannedProject | None:
+def rescaled(found: Candidates, scale: Decimal) -> Candidates:
+    """``found`` with every candidate's ISK per step multiplied by ``scale``."""
+    chosen = tuple(replace(c, capital=c.capital * scale) for c in found.chosen)
+    return replace(found, chosen=chosen)
+
+
+def chain_choices(
+    state: AppState, settings: Settings, type_ids: Iterable[int]
+) -> tuple[list[int], list[int]]:
+    """Inputs a weekly plan of ``type_ids`` always builds and always buys.
+
+    With "buy intermediate materials" on: build the T2 components and the
+    composites, buy the reaction products below them and fuel blocks. Otherwise
+    nothing is forced and the planner chooses.
+    """
+    static = state.static
+    if not settings.weekly.buy_intermediates or static is None:
+        return [], []
+    chain = Intermediates(static, composites_only=True)
+    ids = list(type_ids)
+    build = {x for t in ids for x in chain.made_for(t)}
+    buy = {x for t in ids for x in chain.bought_for(t)} - build
+    return sorted(build), sorted(buy)
+
+
+def _plan(state: AppState, settings: Settings, items: list[ProjectItem]) -> PlannedProject | None:
     """Plan ``items`` as a steady week: no stock, expected invention attempts."""
-    project = Project(0, "Weekly suggestion", items, sites=[], confidence=Decimal(0))
+    build, buy = chain_choices(state, settings, (i.type_id for i in items))
+    project = Project(
+        0,
+        "Weekly suggestion",
+        items,
+        sites=[],
+        confidence=Decimal(0),
+        always_build=build,
+        always_buy=buy,
+    )
     return state.plan(project)
 
 
@@ -246,7 +325,7 @@ def standing_changes(
     items = result.items()
     if items:
         try:
-            planned = _plan(state, items)
+            planned = _plan(state, settings, items)
             if planned is not None:
                 days = sell_days(planned, state.prices, settings.market.market_share)
                 schedule = schedule_plan(planned, settings.slots, days)

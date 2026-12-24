@@ -12,6 +12,8 @@
     {% if w.categories or w.techs %}Only
       {% if w.techs %}Tech {{ w.techs | join(', ') }}{% endif %}
       {{ w.categories | join(', ') if w.categories else 'items' }}.{% endif %}
+    {% if w.skip_rigs %}No rigs.{% endif %}
+    {% if w.buy_intermediates %}Components and composites are built; the reaction products below them are bought.{% endif %}
     Change these in <a href="/settings">Settings</a>.</p>
 
   {% if suggestion is none %}
@@ -22,7 +24,9 @@
       {% if found.filtered %}{{ found.filtered }} profitable item{{ 's are' if found.filtered != 1 else ' is' }} outside the "Build only" filter.{% endif %}
       {% if found.no_history %}{{ found.no_history }} profitable item{{ 's have' if found.no_history != 1 else ' has' }} no market history yet, so {{ 'they' if found.no_history != 1 else 'it' }} can't be sized:
         <a href="/data">fetch history</a> to include them.{% endif %}
-      {% if found.flagged %}{{ found.flagged }} profitable item{{ 's are' if found.flagged != 1 else ' is' }} left out: flagged, or the blueprint isn't owned.{% endif %}</p>
+      {% if found.flagged %}{{ found.flagged }} profitable item{{ 's are' if found.flagged != 1 else ' is' }} left out: flagged, or the blueprint isn't owned.{% endif %}
+      {% if found.screened %}Left out by the market screen and the profit-per-job minimum:
+        {% for why, n in found.screened | dictsort(by='value', reverse=true) %}{{ n }} ({{ why }}){{ ', ' if not loop.last else '.' }}{% endfor %}{% endif %}</p>
 
     {% if suggestion.fits %}
       <div class="notice ok">Checked with the planner and scheduler: it fits{% if suggestion.rounds > 1 %} after {{ suggestion.rounds - 1 }} cut{{ 's' if suggestion.rounds > 2 }}{% endif %}.</div>

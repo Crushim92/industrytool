@@ -102,9 +102,24 @@ class WeeklySettings(_Model):
     # Build only these (item table labels); empty means any. Components are planned as usual.
     categories: list[str] = []
     techs: list[str] = []
+    skip_rigs: bool = True  # rigs: many cheap jobs for their profit
+    # The market screen: candidates whose market looks unsafe to sell into week after
+    # week are left out. 0 turns a check off.
+    max_price_premium: Decimal = Field(default=Decimal("1.1"), ge=0, le=100)
+    max_days_listed: Decimal = Field(default=Decimal(12), ge=0, le=365)
+    min_days_traded: int = Field(default=20, ge=0, le=30)
+    min_trend: Decimal = Field(default=Decimal("0.6"), ge=0, le=100)
+    # Profit from one manufacturing job of an invented item (one copy's runs): keeps
+    # out items that need many installs for little profit.
+    min_profit_per_job: Decimal = Field(default=Decimal(4_000_000), ge=0, le=MAX_ISK)
+    # Build the plan's components and composites, buy the reaction products below them:
+    # far fewer reactions to run for a little less profit.
+    buy_intermediates: bool = True
 
-    def wants(self, category: str, tech: str) -> bool:
-        """Whether the weekly plan may sell an item of this category and tech level."""
+    def wants(self, category: str, tech: str, group: str = "") -> bool:
+        """Whether the weekly plan may sell an item of this category, tech level and group."""
+        if self.skip_rigs and "Rig" in group.split():
+            return False
         return (not self.categories or category in self.categories) and (
             not self.techs or tech in self.techs
         )

@@ -7,8 +7,9 @@ from decimal import Decimal as D
 
 from industrytool.catalog.settings import Settings
 from industrytool.engine.schedule import SlotKind
+from industrytool.market.signals import MarketSignals
 from industrytool.web.state import Row
-from industrytool.web.weekly import candidates, limits
+from industrytool.web.weekly import candidates, limits, rescaled, screen
 
 
 def row(type_id: int, **extra: object) -> Row:
@@ -74,6 +75,59 @@ def test_an_empty_filter_allows_anything() -> None:
     assert weekly.wants("Charge", "II") and not weekly.wants("Charge", "I")
 
 
+def test_rigs_are_left_out_unless_wanted() -> None:
+    weekly = Settings().weekly
+    assert not weekly.wants("Module", "II", "Rig Shield")
+    assert not weekly.wants("Structure Module", "II", "Structure Combat Rig L - Max Targets")
+    assert weekly.wants("Module", "II", "Rigorous Module")  # "Rig" as a word only
+    weekly.skip_rigs = False
+    assert weekly.wants("Module", "II", "Rig Shield")
+
+
+def healthy(**extra: object) -> MarketSignals:
+    base = MarketSignals(
+        units_per_day=D(100), trend=D(1), days_traded=30, premium=D(1),
+        days_listed=D(5), near_best=3,
+    )  # fmt: skip
+    return replace(base, **extra)  # type: ignore[arg-type]
+
+
+def test_the_market_screen() -> None:
+    weekly = Settings().weekly
+    ok = row(1)
+    assert screen(ok, healthy(), weekly) is None
+    assert screen(ok, None, weekly) is None  # no signals: only the per-job check applies
+    assert screen(ok, healthy(premium=D("1.2")), weekly) == "price above its 30-day average"
+    assert screen(ok, healthy(days_listed=D(20)), weekly) == "too much already listed"
+    assert screen(ok, healthy(days_traded=10), weekly) == "not traded most days"
+    assert screen(ok, healthy(trend=D("0.5")), weekly) == "sales falling"
+    # Each check turns off at 0.
+    weekly.max_price_premium = weekly.max_days_listed = D(0)
+    weekly.min_days_traded, weekly.min_trend = 0, D(0)
+    bad = healthy(premium=D(9), days_listed=D(99), days_traded=1, trend=D("0.1"))
+    assert screen(ok, bad, weekly) is None
+
+
+def test_profit_per_job_of_an_invented_item() -> None:
+    weekly = Settings().weekly
+    # 200 profit on 10 units; one copy makes 10: 200 a job.
+    small = row(1, units_per_job=10)
+    assert small.profit_per_job == 200
+    assert screen(small, None, weekly) == "little profit per job"
+    weekly.min_profit_per_job = D(200)
+    assert screen(small, None, weekly) is None
+    assert row(2).profit_per_job is None  # not invented: no minimum
+
+
+def test_screened_rows_are_counted_by_reason() -> None:
+    settings = Settings()
+    rows = [row(1), row(2), row(3), row(4, units_per_job=1)]
+    market = {1: healthy(), 2: healthy(trend=D("0.3")), 3: healthy(trend=D("0.2"))}
+    result = candidates(rows, settings, market)
+    assert [c.type_id for c in result.chosen] == [1]
+    assert result.screened == {"sales falling": 2, "little profit per job": 1}
+
+
 def test_limits_from_settings() -> None:
     settings = Settings()
     settings.slots.reaction = 30
@@ -82,3 +136,10 @@ def test_limits_from_settings() -> None:
     assert lim.slots[SlotKind.REACTION] == 30
     assert lim.cycle == 7 * 86400
     assert lim.capital == 5_000_000_000 and lim.max_item_share == D("0.25")
+
+
+def test_rescaled_multiplies_each_items_isk() -> None:
+    found = candidates([row(1), row(2, cost=D(3000))], Settings())
+    twice = rescaled(found, D(2))
+    assert [c.capital for c in twice.chosen] == [2 * c.capital for c in found.chosen]
+    assert [c.profit for c in twice.chosen] == [c.profit for c in found.chosen]

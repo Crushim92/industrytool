@@ -745,6 +745,32 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
     # The choices show ticked on the form again, so saving it keeps them.
     again = form_fields(client.get("/settings").text, "/settings")
     assert [f for f in again if f[0] in ("weekly_categories", "weekly_techs")] == build_only
+    # The market screen's defaults come back from the form unchanged.
+    assert (weekly.skip_rigs, weekly.buy_intermediates) == (True, True)
+    assert (weekly.max_price_premium, weekly.max_days_listed) == (D("1.1"), D(12))
+    assert (weekly.min_days_traded, weekly.min_trend) == (20, D("0.6"))
+    assert weekly.min_profit_per_job == 4_000_000
+
+    # Changed, and the two boxes unticked.
+    fields = dict(form_fields(client.get("/settings").text, "/settings"))
+    del fields["weekly_skip_rigs"], fields["weekly_buy_intermediates"]
+    fields.update(
+        weekly_max_premium_pct="120",
+        weekly_max_days_listed="0",
+        weekly_min_days_traded="25",
+        weekly_min_trend_pct="50",
+        weekly_min_profit_per_job="1000000",
+    )
+    client.post(
+        "/settings",
+        content=urlencode(list(fields.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    weekly = state.settings.weekly
+    assert (weekly.skip_rigs, weekly.buy_intermediates) == (False, False)
+    assert (weekly.max_price_premium, weekly.max_days_listed) == (D("1.2"), 0)
+    assert (weekly.min_days_traded, weekly.min_trend) == (25, D("0.5"))
+    assert weekly.min_profit_per_job == 1_000_000
 
 
 def weekly_client(tmp_path: Path) -> TestClient:
