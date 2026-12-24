@@ -573,8 +573,9 @@ def history_queue(
 
     Only items with sell orders at the hub (others have no market to ask
     about, and each refusal counts against ESI's error limit). Favorites
-    come first, then profitable items by ISK per slot-day. Items fetched less
-    than ``max_age_seconds`` ago are skipped.
+    come first, then profitable items by ISK per slot-day: first those the
+    weekly plan can use (blueprint obtainable, nothing flagged), then the rest.
+    Items fetched less than ``max_age_seconds`` ago are skipped.
     """
 
     def fresh(type_id: int) -> bool:
@@ -583,5 +584,8 @@ def history_queue(
     candidates = [r for r in rows if r.on_market and not fresh(r.type_id)]
     picked = [r for r in candidates if r.type_id in favorites]
     profitable = [r for r in candidates if r.type_id not in favorites and r.profit and r.profit > 0]
-    profitable.sort(key=lambda r: r.isk_per_slot_day or Decimal(0), reverse=True)
+    profitable.sort(
+        key=lambda r: (r.obtainable and not r.flags, r.isk_per_slot_day or Decimal(0)),
+        reverse=True,
+    )
     return [r.type_id for r in [*picked, *profitable][:limit]]

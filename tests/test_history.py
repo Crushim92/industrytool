@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 from typing import Any
@@ -198,6 +199,16 @@ def test_history_queue_order_and_filters() -> None:
     )
     assert queue == [5, 2, 1, 7]
     assert history_queue(rows, {5}, {}, now=0, max_age_seconds=1, limit=2) == [5, 2]
+
+
+def test_history_queue_puts_usable_items_first() -> None:
+    """Items the weekly plan can't use (blueprint not obtainable, flagged) come last."""
+    rows = [
+        replace(row(1, 100, per_day=50), obtainable=False),
+        replace(row(2, 100, per_day=40), flags=("sell price far above average",)),
+        row(3, 100, per_day=5),
+    ]
+    assert history_queue(rows, set(), {}, now=0, max_age_seconds=1, limit=10) == [3, 1, 2]
 
 
 # -- days to sell -------------------------------------------------------------------
