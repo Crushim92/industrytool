@@ -164,7 +164,8 @@ class Settings(_Model):
     blueprints: dict[int, BlueprintOverride] = Field(default_factory=dict)
     # Blueprints not sold by NPCs that you have anyway (faction, LP store, ...).
     owned_blueprints: list[int] = Field(default_factory=list)
-    # Blueprints the static data makes look NPC-sold that aren't (LP store, say).
+    # Blueprints you can't get though the static data suggests you can (LP store
+    # copies, say): neither NPC-sold nor invented. Owning one still counts.
     not_npc_seeded: list[int] = Field(default_factory=list)
     build_components: bool = True  # build an input when cheaper than buying it
     build_all: bool = False  # build every input that can be built, even when dearer

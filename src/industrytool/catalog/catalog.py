@@ -408,8 +408,11 @@ class Catalog:
         """Whether ``bp_id`` can be invented from something you can get.
 
         A T1 blueprint to copy must be NPC-sold or owned; Sleeper relics (T3)
-        are bought on the market, so they always count.
+        are bought on the market, so they always count. A blueprint listed as
+        one you can't get isn't invented either.
         """
+        if bp_id in self.settings.not_npc_seeded:
+            return False
         for source in self.static.inventors.get(bp_id, ()):
             info = self.static.types.get(source)
             if info is not None and info.item.category_id == _RELIC_CATEGORY:

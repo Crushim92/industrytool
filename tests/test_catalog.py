@@ -206,6 +206,10 @@ def test_invention_needs_a_t1_blueprint_you_can_get(static: StaticData) -> None:
     assert {e.info.item.type_id: e for e in catalog.entries()}[fx.MOD_T2].obtainable
     access = catalog.blueprint_access(fx.MOD_T2_BP)
     assert access is not None and "invented" in access.description
+    # Listing the T2 blueprint itself works too.
+    t2_listed = Catalog(static, ec_settings(not_npc_seeded=[fx.MOD_T2_BP]), PRICES, GAME)
+    entries = {e.info.item.type_id: e for e in t2_listed.entries()}
+    assert entries[fx.MOD_T1].obtainable and not entries[fx.MOD_T2].obtainable
     # Planning assumes blueprints owned, so it still invents.
     assumed = Catalog(static, lp_store, PRICES, GAME, assume_owned=True)
     access = assumed.blueprint_access(fx.MOD_T2_BP)

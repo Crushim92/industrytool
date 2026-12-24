@@ -141,9 +141,10 @@
       <textarea name="blueprints" rows="4">{{ text.blueprints }}</textarea></label>
     <label>Blueprints you own that NPCs do not sell <span class="muted">(faction, LP store…), one per line</span>
       <textarea name="owned" rows="3">{{ text.owned }}</textarea></label>
-    <label>Blueprints NPCs do not sell, though the game data makes them look sold
-      <span class="muted">(LP store copies, say), one per line. Items invented from them are left out
-      unless you own the blueprint above.</span>
+    <label>Blueprints you can't get, though the game data suggests you can
+      <span class="muted">(LP store copies, say): item or blueprint names, one per line. A T2 item listed
+      here isn't invented; a T1 blueprint listed here isn't taken as NPC-sold, so the T2s invented from it
+      drop out too. Owning a blueprint (above) still counts.</span>
       <textarea name="not_seeded" rows="3">{{ text.not_seeded }}</textarea></label>
     <label>Inputs
       <select name="input_mode" title="For components, reactions and other inputs that can be built. Always buy / Always build still win.">
