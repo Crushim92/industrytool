@@ -25,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from starlette.datastructures import QueryParams
 
+from industrytool.catalog import scheduling
 from industrytool.catalog.catalog import Catalog
 from industrytool.catalog.facilities import SettingsError
 from industrytool.catalog.planning import (
@@ -51,6 +52,7 @@ from industrytool.config import Config
 from industrytool.engine.build import Decision
 from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
+from industrytool.engine.schedule import SlotKind
 from industrytool.engine.types import Activity
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web import lines, weekly
@@ -802,6 +804,36 @@ def create_app(
         settings.weekly.standing_project = project.project_id
         state.save_settings(settings)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
+
+    # -- weekly routine ------------------------------------------------------------------
+
+    @app.get("/routine", response_class=HTMLResponse)
+    def routine_view(request: Request, project: int = 0) -> HTMLResponse:
+        """What to start on each day of a cycle, for the standing plan or a project."""
+        store = state.projects()
+        current = store.get(project) if project else standing_project()
+        settings = state.settings
+        planned, plan_routine, error = None, None, ""
+        if current is not None and current.items:
+            try:
+                planned = state.plan(current)
+                if planned is None:
+                    error = "Load static data and prices first (see Data)."
+                else:
+                    plan_routine = scheduling.plan_routine(planned, settings.slots)
+            except (PlanError, TooManyJobs) as exc:
+                error = str(exc)
+        return render(
+            request,
+            "routine.html",
+            project=current,
+            projects=store.list(),
+            planned=planned,
+            routine=plan_routine,
+            error=error,
+            settings=settings,
+            kinds=SlotKind,
+        )
 
     # -- production lines ----------------------------------------------------------------
 

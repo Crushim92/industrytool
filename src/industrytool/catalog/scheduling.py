@@ -21,6 +21,7 @@ from industrytool.catalog.catalog import Prices
 from industrytool.catalog.planning import PlannedProject
 from industrytool.catalog.settings import SlotSettings
 from industrytool.engine.plan_schedule import job_count, plan_jobs
+from industrytool.engine.routine import Routine, routine
 from industrytool.engine.schedule import SlotKind, SteadyState, peak_overlap, steady_state
 from industrytool.market.history import days_to_sell
 
@@ -100,3 +101,17 @@ def schedule_plan(
         no_history=tuple(t for t, d in sell_days.items() if d is None),
         peak_batches=peak_overlap(out),
     )
+
+
+def plan_routine(planned: PlannedProject, slots: SlotSettings) -> Routine:
+    """The jobs to start on each day of a settled cycle (see engine.routine)."""
+    counts = {
+        SlotKind.MANUFACTURING: slots.manufacturing,
+        SlotKind.REACTION: slots.reaction,
+        SlotKind.SCIENCE: slots.science,
+    }
+    logins = slots.logins()
+    jobs = job_count(planned.plan, logins.get(SlotKind.SCIENCE))
+    if jobs > MAX_JOBS:
+        raise TooManyJobs(jobs)
+    return routine(planned.plan, counts, slots.cycle_days * DAY, logins)

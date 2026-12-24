@@ -418,7 +418,12 @@ look profitable. Rows show "loading" until their history arrives.
        component or composite the plan doesn't already build (a ranking weight, not a
        profit change), so changes keep the same chains running.
     4. **Weekly routine view**: what to start on reaction day, invention day and each
-       build day, what to buy and what to sell.
+       build day, what to buy and what to sell. Built 2026-12-24 (engine/routine.py,
+       the Routine page): the scheduler's steady state already overlaps several weekly
+       batches, so the routine is the jobs that start in one settled cycle, grouped by
+       day, slot kind and item, with runs per job and job length. Long chains are
+       simulated for more cycles so the measured one has every stage. Buying stays on
+       the Plan page (multibuy, hauls); the Routine page links to it and lists sales.
     5. **Character login (EVE SSO)**, then unsold tracking and "Week done" (leftovers into
        stock) from the characters' orders, jobs and assets.
 

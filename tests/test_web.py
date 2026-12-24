@@ -895,6 +895,24 @@ def test_rotating_an_item_out_of_the_standing_plan(tmp_path: Path) -> None:
     assert "Rotated out" not in text(client.get("/weekly").text)
 
 
+def test_routine_page_for_the_standing_plan(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    assert "No standing weekly plan yet" in text(client.get("/routine").text)
+
+    client.post("/weekly/send")
+    page = text(client.get("/routine").text)
+    assert "Weekly routine" in page and "Day 1" in page
+    assert "Each cycle: buy and sell" in page
+    assert "Damage Control II" in page and "Rifter" in page
+    # Any project can be shown, and the picker names them.
+    standing = state.settings.weekly.standing_project
+    html = client.get(f"/routine?project={standing}").text
+    assert "Day 1" in text(html)
+    assert f'<option value="{standing}" selected>Weekly plan ' in html
+    assert "(standing plan)" in html
+
+
 def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]
