@@ -179,6 +179,8 @@ class Catalog:
         Faction, storyline, limited-edition and other variant items come from LP
         stores, drops or events; mark those as owned in settings to include them.
         """
+        if bp_id in self.settings.not_npc_seeded:
+            return False
         info = self.static.types.get(bp_id)
         if not (info and info.published and info.market_group_id is not None):
             return False
@@ -200,7 +202,7 @@ class Catalog:
     ) -> BlueprintAccess | None:
         if bp_id in self.settings.owned_blueprints:
             return self._owned_access(bp_id)
-        if self.static.inventors.get(bp_id):
+        if self.can_invent(bp_id) or (self.assume_owned and self.static.inventors.get(bp_id)):
             result = self.invention(bp_id, choice.decryptor if choice else self.fixed_decryptor())
             if result is None:
                 return None
@@ -391,10 +393,24 @@ class Catalog:
 
     def obtainable(self, bp_id: int) -> bool:
         return (
-            bool(self.static.inventors.get(bp_id))
+            self.can_invent(bp_id)
             or self.is_npc_seeded(bp_id)
             or bp_id in self.settings.owned_blueprints
         )
+
+    def can_invent(self, bp_id: int) -> bool:
+        """Whether ``bp_id`` can be invented from something you can get.
+
+        A T1 blueprint to copy must be NPC-sold or owned; Sleeper relics (T3)
+        are bought on the market, so they always count.
+        """
+        for source in self.static.inventors.get(bp_id, ()):
+            info = self.static.types.get(source)
+            if info is not None and info.item.category_id == _RELIC_CATEGORY:
+                return True
+            if self.is_npc_seeded(source) or source in self.settings.owned_blueprints:
+                return True
+        return False
 
     # -- listing --------------------------------------------------------------------
 

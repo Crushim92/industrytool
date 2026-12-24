@@ -177,6 +177,25 @@ def test_faction_blueprint_is_not_assumed_owned(static: StaticData) -> None:
     assert {e.info.item.type_id: e for e in owned.entries()}[fx.FACTION_MOD].obtainable
 
 
+def test_invention_needs_a_t1_blueprint_you_can_get(static: StaticData) -> None:
+    """A T2 invented from an LP-store T1 blueprint isn't obtainable unless you own it."""
+    lp_store = ec_settings(not_npc_seeded=[fx.MOD_T1_BP])
+    catalog = Catalog(static, lp_store, PRICES, GAME)
+    entries = {e.info.item.type_id: e for e in catalog.entries()}
+    assert not entries[fx.MOD_T1].obtainable and not entries[fx.MOD_T2].obtainable
+    assert catalog.blueprint_access(fx.MOD_T2_BP) is None
+    # Owning the T1 blueprint (copies bought from the store) makes the T2 inventable.
+    owned = ec_settings(not_npc_seeded=[fx.MOD_T1_BP], owned_blueprints=[fx.MOD_T1_BP])
+    catalog = Catalog(static, owned, PRICES, GAME)
+    assert {e.info.item.type_id: e for e in catalog.entries()}[fx.MOD_T2].obtainable
+    access = catalog.blueprint_access(fx.MOD_T2_BP)
+    assert access is not None and "invented" in access.description
+    # Planning assumes blueprints owned, so it still invents.
+    assumed = Catalog(static, lp_store, PRICES, GAME, assume_owned=True)
+    access = assumed.blueprint_access(fx.MOD_T2_BP)
+    assert access is not None and "invented" in access.description
+
+
 def test_only_current_decryptors_are_offered(static: StaticData) -> None:
     catalog = Catalog(static, ec_settings(), PRICES, GAME)
     names = [d.name for d in catalog.decryptors]

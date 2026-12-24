@@ -141,6 +141,10 @@
       <textarea name="blueprints" rows="4">{{ text.blueprints }}</textarea></label>
     <label>Blueprints you own that NPCs do not sell <span class="muted">(faction, LP store…), one per line</span>
       <textarea name="owned" rows="3">{{ text.owned }}</textarea></label>
+    <label>Blueprints NPCs do not sell, though the game data makes them look sold
+      <span class="muted">(LP store copies, say), one per line. Items invented from them are left out
+      unless you own the blueprint above.</span>
+      <textarea name="not_seeded" rows="3">{{ text.not_seeded }}</textarea></label>
     <label>Inputs
       <select name="input_mode" title="For components, reactions and other inputs that can be built. Always buy / Always build still win.">
         {% for value, label in input_modes.items() %}

@@ -869,3 +869,19 @@ def test_use_a_line(tmp_path: Path) -> None:
     before = len(state.projects().list())
     client.post("/lines/use", data={"item": ["junk"]})
     assert len(state.projects().list()) == before
+
+
+def test_settings_blueprints_npcs_do_not_sell(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    fields = dict(form_fields(client.get("/settings").text, "/settings"))
+    fields["not_seeded"] = "Damage Control I\n"  # an item's name means its blueprint
+    client.post(
+        "/settings",
+        content=urlencode(list(fields.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert state.settings.not_npc_seeded == [fx.MOD_T1_BP]
+    # Shown back by name, so saving the form again keeps it.
+    again = dict(form_fields(client.get("/settings").text, "/settings"))
+    assert again["not_seeded"].strip() == "Damage Control I Blueprint"

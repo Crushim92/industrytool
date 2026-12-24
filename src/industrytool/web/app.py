@@ -970,6 +970,7 @@ def _settings_text(state: AppState) -> dict[str, str]:
             f"{name(t)} = {o.me}/{o.te}" for t, o in sorted(s.blueprints.items())
         ),
         "owned": _name_lines(s.owned_blueprints, state),
+        "not_seeded": _name_lines(s.not_npc_seeded, state),
         "force_buy": _name_lines(s.force_buy, state),
         "force_build": _name_lines(s.force_build, state),
     }
@@ -1021,6 +1022,19 @@ def _whole_isk(text: str) -> Decimal | None:
     if not value.is_finite() or not 0 < value <= MAX_ISK:
         return None
     return value.to_integral_value()
+
+
+def _blueprint_list(state: AppState, text: str) -> list[int]:
+    """Blueprints named one per line; an item's name stands for the blueprint making it."""
+    found = []
+    for line in text.splitlines():
+        if line.strip():
+            bp = _type_by_name(state, line)
+            static = state.static
+            if static and bp not in static.blueprints and bp in static.producers:
+                bp = static.producers[bp][0]
+            found.append(bp)
+    return found
 
 
 def _weekly_choices(state: AppState) -> dict[str, list[str]]:
@@ -1078,14 +1092,8 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         if static and bp not in static.blueprints and bp in static.producers:
             bp = static.producers[bp][0]  # a product name was given
         overrides[bp] = BlueprintOverride(me=int(me), te=int(te or 0))
-    owned = []
-    for line in (form.get("owned") or "").splitlines():
-        if line.strip():
-            bp = _type_by_name(state, line)
-            static = state.static
-            if static and bp not in static.blueprints and bp in static.producers:
-                bp = static.producers[bp][0]
-            owned.append(bp)
+    owned = _blueprint_list(state, form.get("owned") or "")
+    not_seeded = _blueprint_list(state, form.get("not_seeded") or "")
 
     force_buy = _item_list(state, form.get("force_buy") or "")
     force_build = _item_list(state, form.get("force_build") or "")
@@ -1130,6 +1138,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         },
         blueprints={k: v.model_dump() for k, v in overrides.items()},
         owned_blueprints=owned,
+        not_npc_seeded=not_seeded,
     )
     data["skills"].update(
         default_level=int(form.get("default_skill_level", 5)),
