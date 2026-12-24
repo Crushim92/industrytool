@@ -1050,6 +1050,9 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "reaction": int(form.get("slots_reaction") or 11),
             "science": int(form.get("slots_science") or 11),
             "cycle_days": dec("cycle_days", "7"),
+            "manufacturing_login_days": dec("manufacturing_login_days", "1"),
+            "reaction_login_days": dec("reaction_login_days", "7"),
+            "science_login_days": dec("science_login_days", "7"),
         },
         weekly={
             "capital": dec("weekly_capital", "20000000000").to_integral_value(),

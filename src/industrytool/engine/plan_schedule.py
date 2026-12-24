@@ -5,9 +5,11 @@
 - A step waits for every job of the steps that make its inputs. This is
   simpler than reality, where the first jobs of a component could start as
   soon as part of its inputs is done, so batch times come out a little long.
-- Invention: one copy job for all of an item's attempts (one copy run each),
-  then one job per attempt; building the item waits for all of them. Relics
-  (T3) have no copy job.
+- Invention: copy jobs for an item's attempts (one copy run each), then
+  invention jobs; building the item waits for all of them. Relics (T3) have
+  no copy job. Without ``science_job``, one copy job and one job per attempt;
+  with it (seconds between science logins), runs are grouped into as few jobs
+  as fit that time, as you would install them to run until the next login.
 
 Waiting goes through one milestone per item ("done:<type id>", or
 "invented:<type id>" for its attempts), so links grow with the number of
@@ -18,45 +20,74 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from industrytool.engine.plan import ProductionPlan
+from industrytool.engine.plan import InventionStep, ProductionPlan, split_evenly
 from industrytool.engine.schedule import Job, SlotKind
 
 _KINDS = {"manufacturing": SlotKind.MANUFACTURING, "reaction": SlotKind.REACTION}
 
 
-def job_count(plan: ProductionPlan) -> int:
+def job_count(plan: ProductionPlan, science_job: Decimal | None = None) -> int:
     """How many slot jobs ``plan_jobs`` makes, without making them."""
     builds = sum(len(step.job_seconds) for step in plan.steps)
-    science = sum(inv.attempts + (1 if inv.copy_seconds else 0) for inv in plan.inventions)
+    science = 0
+    for inv in plan.inventions:
+        copy, invent = _science_runs(inv.attempts, inv.copy_seconds, _per_attempt(inv), science_job)
+        science += len(copy) + len(invent)
     return builds + science
 
 
-def plan_jobs(plan: ProductionPlan) -> tuple[Job, ...]:
+def _per_attempt(inv: InventionStep) -> Decimal:
+    """Seconds of one invention run (the step's seconds include the copying)."""
+    return Decimal(inv.seconds / inv.attempts - inv.copy_seconds) if inv.attempts else Decimal(0)
+
+
+def _science_runs(
+    attempts: int, copy_seconds: Decimal, per_attempt: Decimal, science_job: Decimal | None
+) -> tuple[list[int], list[int]]:
+    """Runs per copy job and per invention job, for ``attempts`` attempts."""
+    copies = split_evenly(attempts, _runs_in(copy_seconds, science_job)) if copy_seconds else []
+    if science_job is None:
+        return copies, [1] * attempts
+    return copies, split_evenly(attempts, _runs_in(per_attempt, science_job))
+
+
+def _runs_in(seconds_per_run: Decimal, limit: Decimal | None) -> int | None:
+    """Most runs that fit in ``limit`` (at least one); None: no limit."""
+    if limit is None or seconds_per_run <= 0:
+        return None
+    return max(1, int(limit / seconds_per_run))
+
+
+def plan_jobs(plan: ProductionPlan, science_job: Decimal | None = None) -> tuple[Job, ...]:
     jobs: list[Job] = []
     milestones: dict[int, list[str]] = {}  # item -> milestones its builds wait for
 
     for inv in plan.inventions:
         type_id = inv.item.type_id
-        after: tuple[str, ...] = ()
-        if inv.copy_seconds:
-            copy = Job(
-                f"copy:{type_id}",
+        per_attempt = _per_attempt(inv)
+        copy_runs, invent_runs = _science_runs(
+            inv.attempts, inv.copy_seconds, per_attempt, science_job
+        )
+        copies = [
+            Job(
+                f"copy:{type_id}:{n}",
                 SlotKind.SCIENCE,
-                inv.copy_seconds * inv.attempts,
-                label=f"Copy for {inv.item.name} ({inv.attempts} runs)",
+                inv.copy_seconds * runs,
+                label=f"Copy for {inv.item.name} ({runs} runs)",
             )
-            jobs.append(copy)
-            after = (copy.key,)
-        per_attempt = inv.seconds / inv.attempts - inv.copy_seconds if inv.attempts else 0
+            for n, runs in enumerate(copy_runs)
+        ]
+        jobs += copies
+        after = tuple(c.key for c in copies)
         attempts = [
             Job(
                 f"invent:{type_id}:{n}",
                 SlotKind.SCIENCE,
-                Decimal(per_attempt),
+                per_attempt * runs,
                 after,
-                label=f"Invent {inv.item.name}",
+                label=f"Invent {inv.item.name}" + (f" ({runs} runs)" if runs > 1 else ""),
             )
-            for n in range(inv.attempts)
+            for n, runs in enumerate(invent_runs)
         ]
         jobs += attempts
         invented = Job(f"invented:{type_id}", None, Decimal(0), tuple(a.key for a in attempts))

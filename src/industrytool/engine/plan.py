@@ -64,6 +64,9 @@ class PlanInputs:
     confidence: Decimal = Decimal("0.9")  # chance that invention yields every copy needed
     # Longest a single job may run; longer ones are split. None = no limit.
     max_job_seconds: Decimal | None = None
+    # Longest a reaction job may run, if shorter: reactions started at a weekly login
+    # are split to finish by the next, so each week's output feeds the next week's jobs.
+    max_reaction_seconds: Decimal | None = None
     # False: plan no invention jobs (the caller charges invention per run itself);
     # invented items are still split into one job per copy.
     invention_steps: bool = True
@@ -363,7 +366,10 @@ class _Planner:
         material_mult, time_mult, _ = job_multipliers(
             recipe, setup.access, setup.facility, self.i.skills, item
         )
-        cap = runs_within(recipe.spec.time, time_mult, self.i.max_job_seconds)
+        limit = self.i.max_job_seconds
+        if recipe.activity == Activity.REACTION and self.i.max_reaction_seconds:
+            limit = min(limit or self.i.max_reaction_seconds, self.i.max_reaction_seconds)
+        cap = runs_within(recipe.spec.time, time_mult, limit)
         jobs = [j for copy_runs in copies for j in split_evenly(copy_runs, cap)]
         for job_runs in jobs:
             for m in job_materials(recipe.spec.materials, job_runs, material_mult):

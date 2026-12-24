@@ -280,6 +280,7 @@ def project(
     stock: Mapping[str, Mapping[int, int]] | None = None,
     setups: Mapping[int, JobSetup] = SETUPS,
     max_job_seconds: D | None = None,
+    max_reaction_seconds: D | None = None,
 ) -> ProductionPlan:
     return plan_production(
         PlanInputs(
@@ -292,6 +293,7 @@ def project(
             constants=GAME,
             stock=stock or {},
             max_job_seconds=max_job_seconds,
+            max_reaction_seconds=max_reaction_seconds,
         )
     )
 
@@ -357,3 +359,14 @@ def test_invented_copies_are_split_by_time_too() -> None:
 def test_a_single_run_longer_than_the_limit_is_still_one_job() -> None:
     p = project(((PLATE, 2),), max_job_seconds=D(60))
     assert step(p, PLATE).runs_per_job == (1, 1)
+
+
+def test_reactions_have_their_own_limit() -> None:
+    """Reactions split to fit between reaction logins; manufacturing doesn't."""
+    p = project(((COMPOSITE, 1400), (PLATE, 10)), max_reaction_seconds=D(60))
+    assert set(step(p, COMPOSITE).runs_per_job) == {1}  # one run a job
+    assert step(p, PLATE).runs_per_job == (10,)
+    # The tighter of the two limits wins.
+    p = project(((COMPOSITE, 1400),), max_job_seconds=D(60), max_reaction_seconds=D(10**9))
+    assert set(step(p, COMPOSITE).runs_per_job) == {1}
+    assert len(project(((COMPOSITE, 1400),)).steps[-1].runs_per_job) == 1  # no limits

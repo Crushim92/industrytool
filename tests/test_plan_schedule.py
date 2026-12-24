@@ -50,7 +50,7 @@ def test_jobs_per_step_and_their_order() -> None:
     jobs = {j.key: j for j in plan_jobs(PLAN)}
     slot_jobs = {k for k, j in jobs.items() if j.kind is not None}
     assert slot_jobs == {
-        "copy:30", "invent:30:0", "invent:30:1", "invent:30:2",
+        "copy:30:0", "invent:30:0", "invent:30:1", "invent:30:2",
         "reaction:10:0", "reaction:10:1", "manufacturing:20:0", "manufacturing:30:0",
     }  # fmt: skip
     assert jobs["reaction:10:0"].after == ()  # minerals are bought: nothing to wait for
@@ -74,17 +74,33 @@ def test_links_grow_linearly() -> None:
 
 def test_invention_jobs() -> None:
     jobs = {j.key: j for j in plan_jobs(PLAN)}
-    assert jobs["copy:30"].kind == SlotKind.SCIENCE
-    assert jobs["copy:30"].seconds == 300  # one copy run per attempt
+    assert jobs["copy:30:0"].kind == SlotKind.SCIENCE
+    assert jobs["copy:30:0"].seconds == 300  # one copy run per attempt
     assert jobs["invent:30:1"].seconds == 900  # 1000 per attempt, less the copy's 100
-    assert jobs["invent:30:1"].after == ("copy:30",)
+    assert jobs["invent:30:1"].after == ("copy:30:0",)
 
 
 def test_relics_have_no_copy_job() -> None:
     relic = InventionStep(**{**INVENTION.__dict__, "copy_seconds": D(0)})
     jobs = {j.key: j for j in plan_jobs(plan(inventions=(relic,)))}
-    assert "copy:30" not in jobs
+    assert "copy:30:0" not in jobs
     assert jobs["invent:30:0"].after == () and jobs["invent:30:0"].seconds == 1000
+
+
+# No logins: jobs start whenever a slot is free.
+ANY_TIME = {f"{k}_login_days": D(0) for k in ("manufacturing", "reaction", "science")}
+
+
+def test_invention_runs_grouped_to_fit_between_logins() -> None:
+    # Copy runs are 100 s, attempts 900 s; with logins every 2000 s,
+    # the 3 copy runs fit one job and the 3 attempts take two (2 + 1 runs).
+    jobs = {j.key: j for j in plan_jobs(PLAN, science_job=D(2000))}
+    science = sorted(k for k, j in jobs.items() if j.kind == SlotKind.SCIENCE)
+    assert science == ["copy:30:0", "invent:30:0", "invent:30:1"]
+    assert jobs["copy:30:0"].seconds == 300
+    assert (jobs["invent:30:0"].seconds, jobs["invent:30:1"].seconds) == (D(1800), D(900))
+    assert jobs["invented:30"].after == ("invent:30:0", "invent:30:1")
+    assert job_count(PLAN, science_job=D(2000)) == 3 + 4  # science, then 4 build jobs
 
 
 def test_plan_jobs_schedule() -> None:
@@ -103,7 +119,7 @@ def test_schedule_plan_peak_capital() -> None:
     from industrytool.catalog.settings import SlotSettings
 
     planned = PlannedProject(plan=PLAN, sales=(), notes=())
-    slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1))
+    slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1), **ANY_TIME)
     # A batch every day, each out for 1400 s of jobs plus 2 days to sell: 3 out at once.
     result = schedule_plan(planned, slots, {T2: D(2), COMPONENT: None})
     assert result.sell_seconds == 2 * 86400
@@ -121,4 +137,4 @@ def test_schedule_plan_refuses_too_many_jobs() -> None:
     huge = InventionStep(**{**INVENTION.__dict__, "attempts": MAX_JOBS, "seconds": D(MAX_JOBS)})
     planned = PlannedProject(plan=plan(inventions=(huge,)), sales=(), notes=())
     with pytest.raises(TooManyJobs, match="10,001 jobs"):  # the attempts and one copy job
-        schedule_plan(planned, SlotSettings(), {})
+        schedule_plan(planned, SlotSettings(**ANY_TIME), {})

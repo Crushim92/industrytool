@@ -9,6 +9,8 @@ import pytest
 from industrytool.engine.schedule import (
     Job,
     SlotKind,
+    held,
+    next_login,
     peak_overlap,
     schedule,
     steady_state,
@@ -133,3 +135,46 @@ def test_milestones_take_no_slot() -> None:
     times = {p.job.key: (int(p.start), int(p.end)) for p in result.placed}
     assert "ab done" not in times
     assert times["next"] == (20, 25)
+
+
+# -- logins ---------------------------------------------------------------------------
+
+
+def test_next_login() -> None:
+    assert next_login(D(0), D(100)) == 0
+    assert next_login(D(1), D(100)) == 100
+    assert next_login(D(100), D(100)) == 100
+    assert next_login(D("100.5"), D(100)) == 200
+    assert next_login(D(7), None) == 7  # no logins: any moment
+    assert held(D(30), D(100)) == 100
+
+
+def test_jobs_start_only_at_logins() -> None:
+    # Reactions log in every 100 s, manufacturing every 10 s.
+    jobs = [job("react", R, 30), job("again", R, 30), job("build", M, 5, "react")]
+    result = schedule(jobs, {R: 1, M: 1}, {R: D(100), M: D(10)})
+    times = {p.job.key: (int(p.start), int(p.end)) for p in result.placed}
+    assert times["react"] == (0, 30)
+    assert times["again"] == (100, 130)  # the slot is free at 30 but waits for a login
+    assert times["build"] == (30, 35)  # manufacturing logs in at 30
+
+
+def test_weekly_logins_hold_slots_until_the_next() -> None:
+    # One reaction slot, logins every 100 s, a cycle of 100 s: a 30 s job holds it all.
+    state = steady_state([job("react", R, 30)], {R: 1}, D(100), logins={R: D(100)})
+    assert state.work[R] == 100 and state.load[R] == 1
+    assert state.busy[R] == 1
+    assert state.keeps_up
+    # Two such jobs a cycle need two slots.
+    two = [job("a", R, 30), job("b", R, 30)]
+    assert not steady_state(two, {R: 1}, D(100), logins={R: D(100)}).keeps_up
+    assert steady_state(two, {R: 2}, D(100), logins={R: D(100)}).keeps_up
+
+
+def test_a_two_step_reaction_chain_runs_in_halves() -> None:
+    """Intermediates one week, the final reaction the next, both every week."""
+    week = D(100)
+    batch = [job("intermediate", R, 90), job("final", R, 90, "intermediate")]
+    state = steady_state(batch, {R: 2}, week, logins={R: week})
+    assert state.keeps_up and state.load[R] == 1
+    assert state.lead == 190  # starts at 0, final starts at the next login (100)

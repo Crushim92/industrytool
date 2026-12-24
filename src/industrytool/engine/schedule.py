@@ -6,6 +6,11 @@ slot is free, the ready job with the longest chain still ahead of it goes
 first ("longest chain first"), so the slow paths of a build start early;
 earlier batches always go before later ones.
 
+Logins: you start jobs only when you log in, say once a day for manufacturing
+and once a week for reactions. With ``logins`` (seconds between logins per
+kind; logins at 0 and every multiple), a job starts only at a login of its
+kind, so a slot that frees up between logins stays idle until the next.
+
 ``steady_state`` repeats one batch (a week's plan) every cycle and reports
 how the operation settles: slot use per kind, how long each batch takes from
 release to its last job, and whether the slots keep up.
@@ -19,7 +24,7 @@ import heapq
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 
 
@@ -61,8 +66,30 @@ class Schedule:
     reached: frozenset[str] = frozenset()  # milestones that were reached
 
 
-def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
-    """Place ``jobs`` on ``slots`` (count per kind). Deterministic."""
+def next_login(t: Decimal, every: Decimal | None) -> Decimal:
+    """The first login at or after ``t``, with logins at 0 and every ``every`` seconds."""
+    if not every:
+        return t
+    # Decimal's // truncates towards zero, so round the quotient up explicitly.
+    return (t / every).to_integral_value(ROUND_CEILING) * every
+
+
+def held(seconds: Decimal, every: Decimal | None) -> Decimal:
+    """How long a job of ``seconds`` keeps its slot: until the next login after it ends."""
+    return next_login(seconds, every)
+
+
+def schedule(
+    jobs: Sequence[Job],
+    slots: Mapping[SlotKind, int],
+    logins: Mapping[SlotKind, Decimal] | None = None,
+) -> Schedule:
+    """Place ``jobs`` on ``slots`` (count per kind). Deterministic.
+
+    ``logins``: seconds between logins per kind; a kind not in it can start
+    jobs at any moment.
+    """
+    every = dict(logins or {})
     by_key = {j.key: j for j in jobs}
     if len(by_key) != len(jobs):
         raise ValueError("job keys must be unique")
@@ -116,9 +143,11 @@ def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
                     make_ready(d)
         while pending and pending[0][0] <= now:
             make_ready(heapq.heappop(pending)[1])
-        # Fill free slots with the best ready jobs.
+        # Fill free slots with the best ready jobs, at a login of their kind.
         for kind, queue in ready.items():
             free_slots = free.get(kind)
+            if next_login(now, every.get(kind)) != now:
+                continue
             while queue and free_slots and free_slots[0][0] <= now:
                 key = heapq.heappop(queue)[2]
                 _, slot = heapq.heappop(free_slots)
@@ -128,9 +157,13 @@ def schedule(jobs: Sequence[Job], slots: Mapping[SlotKind, int]) -> Schedule:
                 heapq.heappush(free_slots, (end, slot))
                 heapq.heappush(finishing, (end, key))
         # Move to the next moment anything can change: a job ends, a batch is released,
-        # or a slot frees up for a job already waiting.
+        # or a slot frees up (at a login) for a job already waiting.
         moments = [h[0][0] for h in (finishing, pending) if h]
-        moments += [free[k][0][0] for k, q in ready.items() if q and free.get(k)]
+        moments += [
+            next_login(max(free[k][0][0], now), every.get(k))
+            for k, q in ready.items()
+            if q and free.get(k)
+        ]
         later = [m for m in moments if m > now]
         if not later:
             break
@@ -174,10 +207,11 @@ class SteadyState:
     cycle: Decimal  # seconds between batches
     batches: int
     schedule: Schedule
-    work: Mapping[SlotKind, Decimal]  # per kind: seconds of jobs in one batch
+    # Per kind: slot seconds one batch takes, each job counted until the next login.
+    work: Mapping[SlotKind, Decimal]
     # Per kind: the batch's job seconds / (slots x cycle). Above 1, the slots can't keep up.
     load: Mapping[SlotKind, Decimal]
-    # Per kind: share of slot time busy during the last full cycle measured.
+    # Per kind: share of slot time busy (or held until a login) in the last cycle measured.
     busy: Mapping[SlotKind, Decimal]
     batch_seconds: tuple[Decimal, ...]  # release to last job's end, per batch
 
@@ -196,14 +230,20 @@ class SteadyState:
 
 
 def steady_state(
-    batch: Sequence[Job], slots: Mapping[SlotKind, int], cycle: Decimal, batches: int = 4
+    batch: Sequence[Job],
+    slots: Mapping[SlotKind, int],
+    cycle: Decimal,
+    batches: int = 4,
+    logins: Mapping[SlotKind, Decimal] | None = None,
 ) -> SteadyState:
     """Release ``batch`` every ``cycle`` seconds, ``batches`` times, and schedule it all.
 
     Slot use is measured over the second-to-last cycle: by then earlier
     batches overlap it as they would in a running operation, and the last
-    batch has started too.
+    batch has started too. With ``logins``, a job's work counts until the
+    next login after it ends, since its slot can't be reused before then.
     """
+    every = dict(logins or {})
     if batches < 2:
         raise ValueError("need at least two batches to see a steady state")
     jobs = [
@@ -217,12 +257,12 @@ def steady_state(
         for n in range(batches)
         for job in batch
     ]
-    result = schedule(jobs, slots)
+    result = schedule(jobs, slots, every)
 
     work: dict[SlotKind, Decimal] = defaultdict(Decimal)
     for job in batch:
         if job.kind is not None:  # milestones take no slot time
-            work[job.kind] += job.seconds
+            work[job.kind] += held(job.seconds, every.get(job.kind))
     load = {
         kind: (seconds / (slots.get(kind, 0) * cycle) if slots.get(kind) else Decimal("Infinity"))
         for kind, seconds in work.items()
@@ -231,7 +271,8 @@ def steady_state(
     start, end = cycle * (batches - 2), cycle * (batches - 1)
     busy_seconds: dict[SlotKind, Decimal] = defaultdict(Decimal)
     for p in result.placed:
-        overlap = min(p.end, end) - max(p.start, start)
+        held_until = p.start + held(p.job.seconds, every.get(p.job.kind) if p.job.kind else None)
+        overlap = min(held_until, end) - max(p.start, start)
         if overlap > 0 and p.job.kind is not None:  # only slot jobs are placed anyway
             busy_seconds[p.job.kind] += overlap
     busy = {kind: busy_seconds[kind] / (count * cycle) for kind, count in slots.items() if count}

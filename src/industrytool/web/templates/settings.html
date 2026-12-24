@@ -97,6 +97,13 @@
     <label>Reactions <input type="number" name="slots_reaction" min="0" max="1000" value="{{ settings.slots.reaction }}"></label>
     <label>Science <span class="muted">(copying and invention)</span> <input type="number" name="slots_science" min="0" max="1000" value="{{ settings.slots.science }}"></label>
     <label>Cycle, days <input name="cycle_days" class="short" value="{{ settings.slots.cycle_days }}"></label>
+    <p class="muted">How often you log in to start jobs, in days. A job starts only at a login,
+      so a slot that frees up in between waits for the next. Reaction and invention jobs are
+      sized to finish by the next login of their kind; manufacturing jobs run up to the
+      longest job length. 0: start jobs whenever a slot frees up.</p>
+    <label>Manufacturing every <input name="manufacturing_login_days" class="short" value="{{ settings.slots.manufacturing_login_days }}"></label>
+    <label>Reactions every <input name="reaction_login_days" class="short" value="{{ settings.slots.reaction_login_days }}"></label>
+    <label>Science every <input name="science_login_days" class="short" value="{{ settings.slots.science_login_days }}"></label>
   </section>
 
   <section>

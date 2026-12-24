@@ -11,7 +11,10 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from industrytool.engine.schedule import SlotKind
 from industrytool.engine.types import Activity
+
+DAY = Decimal(86400)
 
 # Most runs one item can be costed at, from the table or its settings, so a mistyped
 # or forged number can't stall every recompute.
@@ -63,6 +66,27 @@ class SlotSettings(_Model):
     reaction: int = Field(default=11, ge=0, le=1000)
     science: int = Field(default=11, ge=0, le=1000)
     cycle_days: Decimal = Field(default=Decimal(7), gt=0, le=90)
+    # Days between logins that start jobs, per kind: a job starts only at one.
+    # 0: whenever a slot frees up.
+    manufacturing_login_days: Decimal = Field(default=Decimal(1), ge=0, le=90)
+    reaction_login_days: Decimal = Field(default=Decimal(7), ge=0, le=90)
+    science_login_days: Decimal = Field(default=Decimal(7), ge=0, le=90)
+
+    def counts(self) -> dict[SlotKind, int]:
+        return {
+            SlotKind.MANUFACTURING: self.manufacturing,
+            SlotKind.REACTION: self.reaction,
+            SlotKind.SCIENCE: self.science,
+        }
+
+    def logins(self) -> dict[SlotKind, Decimal]:
+        """Seconds between logins per kind; kinds started whenever a slot frees are left out."""
+        days = {
+            SlotKind.MANUFACTURING: self.manufacturing_login_days,
+            SlotKind.REACTION: self.reaction_login_days,
+            SlotKind.SCIENCE: self.science_login_days,
+        }
+        return {kind: d * DAY for kind, d in days.items() if d}
 
 
 class WeeklySettings(_Model):

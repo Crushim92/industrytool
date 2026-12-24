@@ -441,6 +441,7 @@ class AppState:
             build_all=project.build_all or catalog.settings.build_all,
             confidence=project.confidence / 100,
             max_job_seconds=catalog.settings.max_job_days * 86400 or None,
+            max_reaction_seconds=catalog.settings.slots.reaction_login_days * 86400 or None,
         )
         return self._with_depth(planned, catalog.settings)
 

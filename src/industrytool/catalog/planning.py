@@ -128,6 +128,7 @@ def plan_project(
     build_all: bool = False,
     confidence: Decimal = Decimal("0.9"),
     max_job_seconds: Decimal | None = None,
+    max_reaction_seconds: Decimal | None = None,
 ) -> PlannedProject:
     if not items:
         raise PlanError("the project has no items")
@@ -195,6 +196,7 @@ def plan_project(
             stock=stock,
             confidence=confidence,
             max_job_seconds=max_job_seconds,
+            max_reaction_seconds=max_reaction_seconds,
         )
     )
     invented = {i.item.type_id for i in plan.inventions}

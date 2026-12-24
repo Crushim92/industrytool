@@ -79,11 +79,13 @@ def schedule_plan(
         SlotKind.REACTION: slots.reaction,
         SlotKind.SCIENCE: slots.science,
     }
-    jobs = job_count(planned.plan)
+    logins = slots.logins()
+    science_job = logins.get(SlotKind.SCIENCE)
+    jobs = job_count(planned.plan, science_job)
     if jobs > MAX_JOBS:
         raise TooManyJobs(jobs)  # checked before any job is made
     cycle = slots.cycle_days * DAY
-    steady = steady_state(plan_jobs(planned.plan), counts, cycle)
+    steady = steady_state(plan_jobs(planned.plan, science_job), counts, cycle, logins=logins)
     known = [d for d in sell_days.values() if d is not None]
     sell_seconds = max(known, default=Decimal(0)) * DAY
     out = [
