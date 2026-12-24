@@ -18,11 +18,16 @@ from decimal import Decimal
 from pathlib import Path
 
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
-from industrytool.catalog.planning import PlannedProject, plan_project, with_depth
+from industrytool.catalog.planning import (
+    PlannedProject,
+    build_thin_purchases,
+    plan_project,
+    with_depth,
+)
 from industrytool.catalog.settings import MAX_RUNS, PriceSide, Settings
 from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
-from industrytool.engine.build import Flag
+from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
@@ -453,27 +458,50 @@ class AppState:
         return ProjectStore(connect(self.db_path))
 
     def plan(self, project: Project) -> PlannedProject | None:
-        """Plan a project; every non-invented blueprint counts as owned."""
-        catalog = self.catalog(
+        """Plan a project; every non-invented blueprint counts as owned.
+
+        Inputs whose sell orders are too thin to buy the whole quantity near the
+        cheapest price are built instead, when that makes the plan cheaper.
+        """
+        first = self.catalog(
             assume_owned=True,
             always_build=project.always_build,
             always_buy=project.always_buy,
         )
-        if catalog is None:
+        if first is None:
             return None
         stock = self.stock()
         sites = self.stock_sites() if project.sites is None else project.sites
         chosen = {s: stock.get(s, {}) for s in sites}
-        planned = plan_project(
-            catalog,
-            project.items,
-            chosen,
-            build_all=project.build_all or catalog.settings.build_all,
-            confidence=project.confidence / 100,
-            max_job_seconds=catalog.settings.max_job_days * 86400 or None,
-            max_reaction_seconds=catalog.settings.slots.reaction_login_days * 86400 or None,
-        )
-        return self._with_depth(planned, catalog.settings)
+
+        def plan_with(extra: frozenset[int]) -> PlannedProject:
+            catalog = first
+            if extra:
+                more = self.catalog(
+                    assume_owned=True,
+                    always_build=[*project.always_build, *sorted(extra)],
+                    always_buy=project.always_buy,
+                )
+                catalog = more if more is not None else first
+            planned = plan_project(
+                catalog,
+                project.items,
+                chosen,
+                build_all=project.build_all or catalog.settings.build_all,
+                confidence=project.confidence / 100,
+                max_job_seconds=catalog.settings.max_job_days * 86400 or None,
+                max_reaction_seconds=catalog.settings.slots.reaction_login_days * 86400 or None,
+            )
+            return self._with_depth(planned, catalog.settings)
+
+        def can_build(type_id: int) -> bool:
+            return first.recipe(type_id) is not None and first.force.get(type_id) != Decision.BUY
+
+        def name(type_id: int) -> str:
+            item = first.static.item(type_id)
+            return item.name if item else str(type_id)
+
+        return build_thin_purchases(plan_with, can_build, name)
 
     def _with_depth(self, planned: PlannedProject, settings: Settings) -> PlannedProject:
         """Walk the sell orders for the purchases, when inputs are bought from them."""

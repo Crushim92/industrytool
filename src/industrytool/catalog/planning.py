@@ -9,7 +9,7 @@ Pass a catalog made with ``assume_owned=True`` so nothing is "not owned".
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -118,6 +118,75 @@ def with_depth(
         quantities[type_id] += line.quantity
         prices[type_id] = line.unit_price
     return replace(planned, depth=walk_purchases(quantities, prices, levels))
+
+
+# A purchase whose walk costs this much over its cheapest price is worth trying
+# to build instead.
+THIN_BOOK = Decimal("0.02")
+# Each pass plans at most twice, so a plan with many thin purchases stays quick.
+MAX_DEPTH_PASSES = 3
+# A pass is skipped when its thin purchases add less than this share of the
+# plan's cost: replanning a big plan takes most of a second.
+WORTH_A_PASS = Decimal("0.005")
+NOTE_ITEMS = 6  # thin purchases named in the plan's note; the rest are counted
+
+
+def build_thin_purchases(
+    plan: Callable[[frozenset[int]], PlannedProject],
+    can_build: Callable[[int], bool],
+    name: Callable[[int], str] = str,
+) -> PlannedProject:
+    """The cheapest of ``plan(extra)`` as bought inputs on thin books are built.
+
+    The build-or-buy choice is made on the cheapest sell price, but buying a
+    large quantity walks the order book up: 900 capital components can cost three
+    times their cheapest price. ``plan(extra)`` plans with ``extra`` forced to be
+    built, its purchases already walked (``with_depth``). Each pass tries building
+    every buildable purchase that walking made dearer, and if that doesn't make
+    the plan cheaper, the dearest one alone. Inputs those builds buy are checked
+    the same way on the next pass, while they add enough to be worth replanning.
+    """
+    best = plan(frozenset())
+    built: frozenset[int] = frozenset()
+    saved: dict[int, Decimal] = {}  # built item -> what buying it would have added
+    for _ in range(MAX_DEPTH_PASSES):
+        tries = sorted(
+            (
+                w
+                for w in best.depth
+                if w.extra > w.planned_cost * THIN_BOOK
+                and w.type_id not in built
+                and can_build(w.type_id)
+            ),
+            key=lambda w: -w.extra,
+        )
+        if sum((w.extra for w in tries), Decimal(0)) < best.cash_cost * WORTH_A_PASS:
+            break
+        options = [tries, tries[:1]] if len(tries) > 1 else [tries]
+        for chosen in options:
+            trial = plan(built | {w.type_id for w in chosen})
+            if _cheaper(trial, best):
+                saved |= {w.type_id: w.extra for w in chosen}
+                best, built = trial, built | {w.type_id for w in chosen}
+                break
+        else:
+            break
+    if not saved:
+        return best
+    named = sorted(saved, key=lambda t: -saved[t])
+    listed = ", ".join(f"{name(t)} ({saved[t]:,.0f} ISK)" for t in named[:NOTE_ITEMS])
+    more = f" and {len(named) - NOTE_ITEMS} more" if len(named) > NOTE_ITEMS else ""
+    note = (
+        "Built instead of bought, since buying the whole quantity would walk the "
+        f"sell orders up by: {listed}{more}"
+    )
+    return replace(best, notes=(*best.notes, note))
+
+
+def _cheaper(trial: PlannedProject, best: PlannedProject) -> bool:
+    if len(trial.plan.missing_prices) > len(best.plan.missing_prices):
+        return False
+    return trial.cash_cost + trial.shipping_in < best.cash_cost + best.shipping_in
 
 
 def plan_project(

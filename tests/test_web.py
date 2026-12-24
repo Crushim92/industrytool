@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.datastructures import QueryParams
 
-from industrytool.catalog.planning import MAX_UNITS
+from industrytool.catalog.planning import MAX_UNITS, PlannedProject
 from industrytool.catalog.settings import MAX_RUNS, PriceSide, Settings
 from industrytool.config import Config, EsiConfig, StorageConfig
 from industrytool.sde.importer import ReleaseInfo, build_database
@@ -206,7 +206,6 @@ def test_combined_shopping_list_sums_sites() -> None:
     from dataclasses import replace
     from decimal import Decimal as D
 
-    from industrytool.catalog.planning import PlannedProject
     from industrytool.engine.plan import Line
     from industrytool.web.app import _combined_purchases
     from tests import test_plan as tp
@@ -586,6 +585,49 @@ def test_plan_walks_the_sell_orders_for_purchases(tmp_path: Path) -> None:
     state.save_settings(settings)
     state.prices = PRICES  # saving market settings reloads prices from the (empty) store
     assert state.plan(project).depth == ()
+
+
+def test_plan_builds_inputs_too_thin_to_buy(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from industrytool.store import connect
+
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    price = D(100)  # cheap at the top of the book: buying wins on the cheapest price
+    state.prices = replace(PRICES, buy={**PRICES.buy, fx.MOD_T1: price})
+    client.post("/project/add", data={"type_id": str(fx.MOD_T2), "units": "20"})
+    project = state.projects().current()
+
+    def bought(planned: PlannedProject) -> dict[int, int]:
+        return {x.item.type_id: x.quantity for x in planned.plan.purchases}
+
+    def built(planned: PlannedProject) -> set[int]:
+        return {s.item.type_id for s in planned.plan.steps if s.built}
+
+    before = state.plan(project)
+    assert fx.MOD_T1 in bought(before) and fx.MOD_T1 not in built(before)
+    wanted = bought(before)[fx.MOD_T1]
+
+    # One unit at the cheapest price; the rest costs far more than building.
+    db = connect(state.db_path)
+    db.executemany(
+        "INSERT INTO sell_levels VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (10000002, fx.JITA_STATION, fx.MOD_T1, str(price), 1, 0),
+            (10000002, fx.JITA_STATION, fx.MOD_T1, str(price * 10**5), 10**6, 1),
+        ],
+    )
+    db.close()
+    after = state.plan(project)
+    assert fx.MOD_T1 in built(after) and fx.MOD_T1 not in bought(after)
+    assert after.cash_cost < before.cash_cost + (wanted - 1) * price * (10**5 - 1)
+    note = next(n for n in after.notes if n.startswith("Built instead of bought"))
+    assert "Damage Control I (" in note
+
+    # Told to always buy it, it's bought whatever the book.
+    project.always_buy = [fx.MOD_T1]
+    assert fx.MOD_T1 in bought(state.plan(project))
 
 
 def test_days_to_sell_in_table_settings_and_plan(tmp_path: Path) -> None:
