@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -284,6 +284,7 @@ class AppState:
         with self.lock:
             rows = list(self.results.rows)
             favorites = set(self.settings.favorites)
+            wanted = self.settings.weekly.wants
         queue = history_queue(
             rows,
             favorites,
@@ -291,6 +292,7 @@ class AppState:
             now=time.time(),
             max_age_seconds=cfg.max_age_hours * 3600,
             limit=cfg.types_per_run,
+            wanted=wanted,
         )
         job = self.jobs["history"]
         job.total = len(queue)
@@ -568,13 +570,15 @@ def history_queue(
     now: float,
     max_age_seconds: float,
     limit: int,
+    wanted: Callable[[str, str], bool] = lambda category, tech: True,
 ) -> list[int]:
     """Items to fetch market history for, most useful first, at most ``limit``.
 
     Only items with sell orders at the hub (others have no market to ask
     about, and each refusal counts against ESI's error limit). Favorites
     come first, then profitable items by ISK per slot-day: first those the
-    weekly plan can use (blueprint obtainable, nothing flagged), then the rest.
+    weekly plan can use (blueprint obtainable, nothing flagged, and ``wanted``
+    by its category and tech level), then the rest.
     Items fetched less than ``max_age_seconds`` ago are skipped.
     """
 
@@ -585,7 +589,10 @@ def history_queue(
     picked = [r for r in candidates if r.type_id in favorites]
     profitable = [r for r in candidates if r.type_id not in favorites and r.profit and r.profit > 0]
     profitable.sort(
-        key=lambda r: (r.obtainable and not r.flags, r.isk_per_slot_day or Decimal(0)),
+        key=lambda r: (
+            r.obtainable and not r.flags and wanted(r.category, r.tech),
+            r.isk_per_slot_day or Decimal(0),
+        ),
         reverse=True,
     )
     return [r.type_id for r in [*picked, *profitable][:limit]]

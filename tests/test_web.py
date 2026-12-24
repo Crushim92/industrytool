@@ -680,9 +680,11 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
     fields = dict(form_fields(client.get("/settings").text, "/settings"))
     assert fields["weekly_capital"] == "20000000000"
     fields.update(weekly_capital="5000000000", weekly_item_share_pct="40", weekly_max_changes="2")
+    build_only = [("weekly_categories", "Module"), ("weekly_categories", "Ship")]
+    build_only.append(("weekly_techs", "II"))
     client.post(
         "/settings",
-        content=urlencode(list(fields.items())),
+        content=urlencode([*fields.items(), *build_only]),
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     weekly = state.settings.weekly
@@ -690,6 +692,10 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
         D(5_000_000_000), D("0.4"), 2,
     )  # fmt: skip
     assert weekly.standing_project == 7  # not on the form: kept
+    assert (weekly.categories, weekly.techs) == (["Module", "Ship"], ["II"])
+    # The choices show ticked on the form again, so saving it keeps them.
+    again = form_fields(client.get("/settings").text, "/settings")
+    assert [f for f in again if f[0] in ("weekly_categories", "weekly_techs")] == build_only
 
 
 def weekly_client(tmp_path: Path) -> TestClient:

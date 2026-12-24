@@ -7,13 +7,19 @@
     {{ settings.slots.manufacturing }} manufacturing, {{ settings.slots.reaction }} reaction and
     {{ settings.slots.science }} science slots, with at most {{ settings.weekly.capital | isk(0) }} ISK tied up,
     at most {{ settings.weekly.max_item_share | pct }} of it in one item, and selling
-    {{ settings.market.market_share | pct }} of each item's daily sales. Change these in <a href="/settings">Settings</a>.</p>
+    {{ settings.market.market_share | pct }} of each item's daily sales.
+    {%- set w = settings.weekly %}
+    {% if w.categories or w.techs %}Only
+      {% if w.techs %}Tech {{ w.techs | join(', ') }}{% endif %}
+      {{ w.categories | join(', ') if w.categories else 'items' }}.{% endif %}
+    Change these in <a href="/settings">Settings</a>.</p>
 
   {% if suggestion is none %}
     <p class="muted">The item table hasn't been costed yet{% if jobs.evaluate.running %}: costing now, reload in a few seconds{% endif %}.</p>
   {% else %}
     {% set found = suggestion.candidates %}
     <p class="muted">{{ found.chosen | length }} items to choose from.
+      {% if found.filtered %}{{ found.filtered }} profitable item{{ 's are' if found.filtered != 1 else ' is' }} outside the "Build only" filter.{% endif %}
       {% if found.no_history %}{{ found.no_history }} profitable item{{ 's have' if found.no_history != 1 else ' has' }} no market history yet, so {{ 'they' if found.no_history != 1 else 'it' }} can't be sized:
         <a href="/data">fetch history</a> to include them.{% endif %}
       {% if found.flagged %}{{ found.flagged }} profitable item{{ 's are' if found.flagged != 1 else ' is' }} left out: flagged, or the blueprint isn't owned.{% endif %}</p>
@@ -49,7 +55,7 @@
     <p class="muted">No change would help within the limits: keep running it as it is.</p>
   {% endif %}
   {% if changes.unknown %}
-    <p class="muted">Kept as they are, since there are no numbers to judge them by now (no market history, flagged, or not profitable):
+    <p class="muted">Kept as they are, since there are no numbers to judge them by now (no market history, flagged, not profitable, or outside the "Build only" filter):
       {% for t in changes.unknown %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% endfor %}.</p>
   {% endif %}
   {% if changes.fits %}

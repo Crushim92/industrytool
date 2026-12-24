@@ -43,6 +43,7 @@ class Candidates:
     rows: dict[int, Row]  # by type id, for the chosen candidates
     no_history: int  # profitable rows left out: market history not fetched
     flagged: int  # profitable rows left out: flags, or blueprint not owned
+    filtered: int = 0  # profitable rows left out: not in the "Build only" filter
 
 
 def candidates(rows: Iterable[Row], settings: Settings) -> Candidates:
@@ -50,9 +51,13 @@ def candidates(rows: Iterable[Row], settings: Settings) -> Candidates:
     share = settings.market.market_share
     chosen: list[Candidate] = []
     by_id: dict[int, Row] = {}
-    no_history = flagged = 0
+    wanted = settings.weekly.wants
+    no_history = flagged = filtered = 0
     for row in rows:
         if not row.profit or row.profit <= 0 or not row.quantity or row.cost is None:
+            continue
+        if not wanted(row.category, row.tech):
+            filtered += 1
             continue
         if row.flags or not row.obtainable or row.type_id in settings.blacklist:
             flagged += 1
@@ -79,7 +84,7 @@ def candidates(rows: Iterable[Row], settings: Settings) -> Candidates:
             )
         )
         by_id[row.type_id] = row
-    return Candidates(tuple(chosen), by_id, no_history, flagged)
+    return Candidates(tuple(chosen), by_id, no_history, flagged, filtered)
 
 
 def limits(settings: Settings) -> Limits:

@@ -72,6 +72,15 @@ class WeeklySettings(_Model):
     max_item_share: Decimal = Field(default=Decimal("0.25"), gt=0, le=1)  # of the capital
     max_changes: int = Field(default=3, ge=0, le=100)  # items changed per cycle
     standing_project: int | None = None  # project id of the running weekly plan
+    # Build only these (item table labels); empty means any. Components are planned as usual.
+    categories: list[str] = []
+    techs: list[str] = []
+
+    def wants(self, category: str, tech: str) -> bool:
+        """Whether the weekly plan may sell an item of this category and tech level."""
+        return (not self.categories or category in self.categories) and (
+            not self.techs or tech in self.techs
+        )
 
 
 class BlueprintOverride(_Model):

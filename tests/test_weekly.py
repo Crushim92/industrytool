@@ -51,6 +51,29 @@ def test_rows_left_out() -> None:
     assert result.no_history == 1 and result.flagged == 3
 
 
+def test_build_only_filter() -> None:
+    settings = Settings()
+    settings.weekly.categories = ["Module", "Ship"]
+    settings.weekly.techs = ["II"]
+    rows = [
+        row(1, category="Module"),
+        row(2, category="Ship"),
+        row(3, category="Charge"),  # not a chosen category
+        row(4, category="Module", tech="I"),  # not a chosen tech level
+        row(5, category="Charge", profit=D(-1)),  # losing money: not counted as filtered
+    ]
+    result = candidates(rows, settings)
+    assert [c.type_id for c in result.chosen] == [1, 2]
+    assert result.filtered == 2
+
+
+def test_an_empty_filter_allows_anything() -> None:
+    weekly = Settings().weekly
+    assert weekly.wants("Charge", "faction")
+    weekly.techs = ["II"]
+    assert weekly.wants("Charge", "II") and not weekly.wants("Charge", "I")
+
+
 def test_limits_from_settings() -> None:
     settings = Settings()
     settings.slots.reaction = 30

@@ -211,6 +211,16 @@ def test_history_queue_puts_usable_items_first() -> None:
     assert history_queue(rows, set(), {}, now=0, max_age_seconds=1, limit=10) == [3, 1, 2]
 
 
+def test_history_queue_puts_wanted_items_first() -> None:
+    """Items outside the weekly "Build only" filter come after those inside it."""
+    rows = [row(1, 100, per_day=50), replace(row(2, 100, per_day=5), tech="II")]
+    queue = history_queue(
+        rows, set(), {}, now=0, max_age_seconds=1, limit=10,
+        wanted=lambda category, tech: tech == "II",
+    )  # fmt: skip
+    assert queue == [2, 1]
+
+
 # -- days to sell -------------------------------------------------------------------
 
 

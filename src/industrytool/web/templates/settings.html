@@ -105,6 +105,18 @@
     <label>Most ISK tied up <input name="weekly_capital" value="{{ '{:.0f}'.format(settings.weekly.capital) }}"></label>
     <label title="So one item's market can't sink the whole operation">Most of that in one item, % <input name="weekly_item_share_pct" class="short" value="{{ settings.weekly.max_item_share * 100 }}"></label>
     <label title="Items added, dropped or resized per cycle, so the operation changes slowly">Most items changed per cycle <input type="number" name="weekly_max_changes" min="0" max="100" value="{{ settings.weekly.max_changes }}"></label>
+    <p class="muted">Build only these, to sell. Tick none to allow any. Components, reactions and
+      invention along the way are planned as usual, whatever they are.</p>
+    <div class="checks"><span class="label">Category</span>
+      {% for c in weekly_categories %}
+        <label><input type="checkbox" name="weekly_categories" value="{{ c }}" {{ 'checked' if c in settings.weekly.categories }}>{{ c }}</label>
+      {% endfor %}
+    </div>
+    <div class="checks"><span class="label">Tech</span>
+      {% for t in weekly_techs %}
+        <label><input type="checkbox" name="weekly_techs" value="{{ t }}" {{ 'checked' if t in settings.weekly.techs }}>{{ t }}</label>
+      {% endfor %}
+    </div>
   </section>
 
   <section>

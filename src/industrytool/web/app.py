@@ -778,6 +778,7 @@ def create_app(
             rigs=_rig_names(state),
             decryptors=[d.name for d in catalog.decryptors] if catalog else [],
             text=_settings_text(state),
+            **_weekly_choices(state),
         )
 
     @app.post("/settings")
@@ -957,6 +958,21 @@ def _pairs(text: str) -> list[tuple[str, str]]:
     return result
 
 
+def _weekly_choices(state: AppState) -> dict[str, list[str]]:
+    """Categories and tech levels to offer in the weekly "Build only" filter.
+
+    Taken from the costed item table, plus whatever is already chosen, so a
+    choice stays visible before the table is costed.
+    """
+    with state.lock:
+        rows = list(state.results.rows)
+    weekly = state.settings.weekly
+    return {
+        "weekly_categories": sorted({r.category for r in rows} | set(weekly.categories)),
+        "weekly_techs": sorted({r.tech for r in rows} | set(weekly.techs)),
+    }
+
+
 def _settings_from_form(form: Any, state: AppState) -> Settings:
     current = state.settings
     facilities = []
@@ -1041,6 +1057,8 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "max_changes": int(form.get("weekly_max_changes") or 3),
             # Chosen on the Weekly page, not here.
             "standing_project": current.weekly.standing_project,
+            "categories": form.getlist("weekly_categories"),
+            "techs": form.getlist("weekly_techs"),
         },
         blueprints={k: v.model_dump() for k, v in overrides.items()},
         owned_blueprints=owned,
