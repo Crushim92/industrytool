@@ -1111,7 +1111,7 @@ def create_app(
     async def settings_save(request: Request) -> Response:
         form = await request.form()
         try:
-            settings = _settings_from_form(form, state)
+            settings = state.with_characters(_settings_from_form(form, state))
             catalog_check(state, settings)
         except (ValueError, ValidationError, SettingsError, InvalidOperation) as exc:
             return RedirectResponse(
@@ -1414,6 +1414,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         alpha_clone=bool(form.get("alpha_clone")),
         max_job_days=dec("max_job_days", "30"),
         slots={
+            "from_characters": bool(form.get("slots_from_characters")),
             "manufacturing": int(form.get("slots_manufacturing") or 11),
             "reaction": int(form.get("slots_reaction") or 11),
             "science": int(form.get("slots_science") or 11),
@@ -1446,6 +1447,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         not_npc_seeded=not_seeded,
     )
     data["skills"].update(
+        from_characters=bool(form.get("skills_from_characters")),
         default_level=int(form.get("default_skill_level", 5)),
         levels={k: int(v) for k, v in _pairs(form.get("skills", ""))},
     )

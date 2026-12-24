@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from industrytool import __version__
+from industrytool.catalog import character_skills
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
 from industrytool.catalog.planning import (
     PlannedProject,
@@ -34,6 +35,7 @@ from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
+from industrytool.engine.schedule import SlotKind
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.engine.types import Activity
 from industrytool.esi import EsiClient, HttpCache, character_data
@@ -449,6 +451,7 @@ class AppState:
             esi.close()
             cache.close()
         self.sync_stock()
+        self.apply_characters()
 
     def _name_locations(self, esi: EsiClient, locations: set[int]) -> None:
         """Look up the names of stations and structures with assets. A failed lookup
@@ -519,6 +522,45 @@ class AppState:
             {c.character_id for c in self.character_store().list()},
             units_per_run,
         )
+
+    def character_skills(self) -> list[dict[str, Any]]:
+        """Each logged-in character's last skill read."""
+        snapshots = self.snapshot_store()
+        return [
+            snapshots.load(s.kind, s.owner_id, s.dataset) or {}
+            for s in snapshots.list()
+            if s.kind == CHARACTER and s.dataset == "skills" and s.fetched_at is not None
+        ]
+
+    def with_characters(self, settings: Settings) -> Settings:
+        """``settings`` with skills and slots from the characters, where it asks for
+        them (see catalog.character_skills). Unchanged when no skills were read."""
+        if not (settings.skills.from_characters or settings.slots.from_characters):
+            return settings
+        skills = self.character_skills()
+        static = self.static
+        if not skills or static is None:
+            return settings
+        settings = settings.model_copy(deep=True)
+        if settings.skills.from_characters:
+            settings.skills.default_level = 0
+            settings.skills.levels = {
+                static.types[skill_id].item.name: level
+                for skill_id, level in sorted(character_skills.levels(skills).items())
+                if skill_id in static.types and level > 0
+            }
+        if settings.slots.from_characters:
+            counts = character_skills.slots(skills, static.type_id)
+            settings.slots.manufacturing = counts[SlotKind.MANUFACTURING]
+            settings.slots.reaction = counts[SlotKind.REACTION]
+            settings.slots.science = counts[SlotKind.SCIENCE]
+        return settings
+
+    def apply_characters(self) -> None:
+        """Save the characters' skills and slots into the settings, if they changed."""
+        settings = self.with_characters(self.settings)
+        if settings.model_dump() != self.settings.model_dump():
+            self.save_settings(settings)
 
     def sync_stock(self) -> None:
         """Replace each assigned build site's stock with its hangars' contents, plus

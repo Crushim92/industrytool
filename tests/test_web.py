@@ -1090,6 +1090,7 @@ def test_character_login(tmp_path: Path) -> None:
     from urllib.parse import parse_qs, urlsplit
 
     from industrytool.config import SsoConfig
+    from industrytool.engine.schedule import SlotKind
     from industrytool.esi.sso import SCOPES
     from tests.sso_fake import CLIENT_ID, LOGIN, FakeEsi, FakeLogin
 
@@ -1167,6 +1168,17 @@ def test_character_login(tmp_path: Path) -> None:
     client.get("/sso/callback", params={"code": "c", "state": again})
     wait_for(state, "characters")
     assert names.names()[1035466617946][0] == "KQK - Sotiyo"
+
+    # Skills and slots from the characters, once asked for.
+    settings = state.settings.model_copy(deep=True)
+    settings.skills.from_characters = settings.slots.from_characters = True
+    state.save_settings(settings)
+    state.apply_characters()
+    skills = state.settings.skills
+    assert skills.default_level == 0
+    assert skills.levels == {"Industry": 4, "Advanced Industry": 2}
+    assert state.settings.slots.counts() == dict.fromkeys(SlotKind, 1)  # no slot skills
+    assert "2 trained skills" in text(client.get("/settings").text)
 
     # A revoked login is marked, not dropped.
     fake.refuse_refresh = True

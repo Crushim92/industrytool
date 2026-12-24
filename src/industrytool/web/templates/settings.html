@@ -93,9 +93,12 @@
     <h2>Job slots</h2>
     <p class="muted">Totals across all your characters. A character with every slot skill at V has 11 of each.
       Used to schedule plans (Plan page).</p>
-    <label>Manufacturing <input type="number" name="slots_manufacturing" min="0" max="1000" value="{{ settings.slots.manufacturing }}"></label>
-    <label>Reactions <input type="number" name="slots_reaction" min="0" max="1000" value="{{ settings.slots.reaction }}"></label>
-    <label>Science <span class="muted">(copying and invention)</span> <input type="number" name="slots_science" min="0" max="1000" value="{{ settings.slots.science }}"></label>
+    <label title="Each logged-in character: 1 of each, plus Mass Production and Advanced Mass Production (manufacturing), Laboratory Operation and Advanced Laboratory Operation (science), Mass Reactions and Advanced Mass Reactions. Characters not logged in aren't counted.">
+      <input type="checkbox" name="slots_from_characters" {{ 'checked' if settings.slots.from_characters }}> From my logged-in characters' skills</label>
+    {% set ro = 'readonly' if settings.slots.from_characters %}
+    <label>Manufacturing <input type="number" name="slots_manufacturing" min="0" max="1000" value="{{ settings.slots.manufacturing }}" {{ ro }}></label>
+    <label>Reactions <input type="number" name="slots_reaction" min="0" max="1000" value="{{ settings.slots.reaction }}" {{ ro }}></label>
+    <label>Science <span class="muted">(copying and invention)</span> <input type="number" name="slots_science" min="0" max="1000" value="{{ settings.slots.science }}" {{ ro }}></label>
     <label>Cycle, days <input name="cycle_days" class="short" value="{{ settings.slots.cycle_days }}"></label>
     <p class="muted">How often you log in to start jobs, in days. A job starts only at a login,
       so a slot that frees up in between waits for the next. Reaction and invention jobs are
@@ -138,9 +141,16 @@
 
   <section>
     <h2>Skills</h2>
+    <label title="Each skill at the best level any logged-in character can use now; untrained skills at 0. A little optimistic: one job runs on one character's skills.">
+      <input type="checkbox" name="skills_from_characters" {{ 'checked' if settings.skills.from_characters }}> From my logged-in characters</label>
+    {% if settings.skills.from_characters %}
+      <p class="muted">{{ settings.skills.levels | length }} trained skills, updated on every read on the
+        <a href="/characters">Characters</a> page; untrained skills count as 0.</p>
+    {% else %}
     <label>All skills at level <input type="number" name="default_skill_level" min="0" max="5" value="{{ settings.skills.default_level }}"></label>
     <label>Exceptions <span class="muted">one per line: <code>Skill name = level</code></span>
       <textarea name="skills" rows="4">{{ text.skills }}</textarea></label>
+    {% endif %}
   </section>
 
   <section>

@@ -52,6 +52,9 @@ class FacilitySettings(_Model):
 
 
 class SkillSettings(_Model):
+    # Take levels from logged-in characters on every read (catalog.character_skills):
+    # their skills at the best level any has, untrained ones at 0.
+    from_characters: bool = False
     default_level: int = Field(default=5, ge=0, le=5)
     levels: dict[str, int] = Field(default_factory=dict)  # skill name -> level
     # e.g. {"manufacturing": "0.96"} for a 4% manufacturing time implant
@@ -66,6 +69,8 @@ class SlotSettings(_Model):
     slot skill at V has 11 of each kind.
     """
 
+    # Count slots from logged-in characters' skills on every read.
+    from_characters: bool = False
     manufacturing: int = Field(default=11, ge=0, le=1000)
     reaction: int = Field(default=11, ge=0, le=1000)
     science: int = Field(default=11, ge=0, le=1000)

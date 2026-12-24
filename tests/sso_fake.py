@@ -151,7 +151,13 @@ class FakeEsi:
                     "is_singleton": False,
                 }
             ],
-            f"{c}skills/": {"skills": [{"skill_id": 3380}, {"skill_id": 3388}], "total_sp": 1},
+            f"{c}skills/": {
+                "skills": [
+                    {"skill_id": 3380, "active_skill_level": 4, "trained_skill_level": 4},
+                    {"skill_id": 3388, "active_skill_level": 2, "trained_skill_level": 2},
+                ],
+                "total_sp": 1,
+            },
             f"{c}blueprints/": [],
             f"{c}wallet/transactions/": [{"transaction_id": 7}],
             f"{corp}industry/jobs/": [
