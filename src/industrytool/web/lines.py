@@ -76,7 +76,7 @@ def line_candidates(
     for c in found.chosen:
         steps = c.max_steps
         if c.capital > 0:
-            steps = min(steps, int(item_cap / c.capital))
+            steps = int(min(Decimal(steps), item_cap / c.capital))  # compare before int()
         if steps < 1:
             continue
         units[c.type_id] = steps * c.units_per_step

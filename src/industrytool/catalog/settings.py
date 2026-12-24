@@ -15,6 +15,9 @@ from industrytool.engine.schedule import SlotKind
 from industrytool.engine.types import Activity
 
 DAY = Decimal(86400)
+# Most ISK any amount entered may be (far above any real wallet), so a forged number
+# like 1e999999 can't make the pages build giant integers.
+MAX_ISK = Decimal(10) ** 15
 
 # Most runs one item can be costed at, from the table or its settings, so a mistyped
 # or forged number can't stall every recompute.
@@ -92,7 +95,7 @@ class SlotSettings(_Model):
 class WeeklySettings(_Model):
     """The weekly allocator's limits, and the standing plan it suggests changes to."""
 
-    capital: Decimal = Field(default=Decimal(20_000_000_000), ge=0)  # ISK tied up at most
+    capital: Decimal = Field(default=Decimal(20_000_000_000), ge=0, le=MAX_ISK)  # ISK tied up
     max_item_share: Decimal = Field(default=Decimal("0.25"), gt=0, le=1)  # of the capital
     max_changes: int = Field(default=3, ge=0, le=100)  # items changed per cycle
     standing_project: int | None = None  # project id of the running weekly plan

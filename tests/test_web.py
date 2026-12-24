@@ -687,6 +687,13 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
         content=urlencode([*fields.items(), *build_only]),
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
+    # An amount past MAX_ISK is refused, and the settings stay as they were.
+    huge = dict(fields, weekly_capital="1e999999")
+    client.post(
+        "/settings",
+        content=urlencode(list(huge.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
     weekly = state.settings.weekly
     assert (weekly.capital, weekly.max_item_share, weekly.max_changes) == (
         D(5_000_000_000), D("0.4"), 2,
@@ -828,6 +835,9 @@ def test_lines_page_suggests_checked_lines(tmp_path: Path) -> None:
     assert 'value="6,666,666,667"' in client.get("/lines").text
     assert 'value="5,000,000,000"' in client.get("/lines?isk=5,000,000,000").text
     assert 'value="6,666,666,667"' in client.get("/lines?isk=nonsense").text
+    # Giant or odd amounts fall back to the default instead of building huge numbers.
+    for odd in ("1e999999", "-5", "Infinity", "NaN", "1e16"):
+        assert 'value="6,666,666,667"' in client.get(f"/lines?isk={odd}").text
 
 
 def test_lines_page_before_costing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

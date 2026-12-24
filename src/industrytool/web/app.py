@@ -36,6 +36,7 @@ from industrytool.catalog.planning import (
 from industrytool.catalog.scheduling import TooManyJobs, schedule_plan, sell_days
 from industrytool.catalog.settings import (
     INPUT_MODES,
+    MAX_ISK,
     MAX_RUNS,
     BlueprintOverride,
     FacilitySettings,
@@ -1012,12 +1013,14 @@ def _pairs(text: str) -> list[tuple[str, str]]:
 
 
 def _whole_isk(text: str) -> Decimal | None:
-    """A positive whole ISK amount from a form field (commas allowed), or None."""
+    """A positive whole ISK amount up to MAX_ISK from a form field (commas allowed), or None."""
     try:
         value = Decimal(text.replace(",", "").strip())
     except ArithmeticError:
         return None
-    return value.to_integral_value() if value.is_finite() and value > 0 else None
+    if not value.is_finite() or not 0 < value <= MAX_ISK:
+        return None
+    return value.to_integral_value()
 
 
 def _weekly_choices(state: AppState) -> dict[str, list[str]]:
