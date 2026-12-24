@@ -155,6 +155,9 @@
 
   <section>
     <h2>Blueprints</h2>
+    <label title="Originals your logged-in characters and readable corporations hold, at their ME/TE: they count as owned, and ME/TE set below still win. Copies aren't counted.">
+      <input type="checkbox" name="blueprints_from_characters" {{ 'checked' if settings.blueprints_from_characters }}> Use my characters' blueprint originals</label>
+    {% if settings.blueprints_from_characters %}<p class="muted">{{ settings.character_blueprints | length }} originals, updated on every read.</p>{% endif %}
     <label>Default ME <input type="number" name="default_me" min="0" max="10" value="{{ settings.default_me }}"></label>
     <label>Default TE <input type="number" name="default_te" min="0" max="20" step="2" value="{{ settings.default_te }}"></label>
     <label>ME/TE per blueprint <span class="muted"><code>Blueprint or item name = ME/TE</code></span>

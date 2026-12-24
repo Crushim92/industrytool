@@ -49,3 +49,15 @@ def test_slots_add_up_over_characters() -> None:
     assert counts == {SlotKind.MANUFACTURING: 11 + 3, SlotKind.SCIENCE: 11 + 1,
                       SlotKind.REACTION: 11 + 1}  # fmt: skip
     assert slots([], IDS.get) == dict.fromkeys(SlotKind, 0)
+
+
+def test_best_original_of_each_blueprint() -> None:
+    from industrytool.catalog.character_blueprints import originals
+
+    def bp(type_id: int, me: int, te: int, quantity: int) -> dict[str, Any]:
+        return {"type_id": type_id, "material_efficiency": me, "time_efficiency": te,
+                "quantity": quantity, "runs": -1 if quantity == -1 else 10}  # fmt: skip
+
+    character = [bp(1, 8, 16, -1), bp(2, 10, 20, -2)]  # 2 is a copy
+    corporation = [bp(1, 10, 4, -1), bp(1, 10, 2, -1), bp(3, 0, 0, -1)]
+    assert originals([character, corporation]) == {1: (10, 4), 3: (0, 0)}

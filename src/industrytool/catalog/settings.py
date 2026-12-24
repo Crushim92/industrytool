@@ -196,6 +196,11 @@ class Settings(_Model):
     blueprints: dict[int, BlueprintOverride] = Field(default_factory=dict)
     # Blueprints not sold by NPCs that you have anyway (faction, LP store, ...).
     owned_blueprints: list[int] = Field(default_factory=list)
+    # Take the originals your logged-in characters and corporations hold, with
+    # their ME/TE, into character_blueprints on every read. ME/TE set by hand above
+    # still win.
+    blueprints_from_characters: bool = False
+    character_blueprints: dict[int, BlueprintOverride] = Field(default_factory=dict)
     # Blueprints you can't get though the static data suggests you can (LP store
     # copies, say): neither NPC-sold nor invented. Owning one still counts.
     not_npc_seeded: list[int] = Field(default_factory=list)
@@ -215,6 +220,18 @@ class Settings(_Model):
     def _clamp_runs(cls, runs: dict[int, int]) -> dict[int, int]:
         """Keep runs from 1 to MAX_RUNS; clamped, not refused, so old files still load."""
         return {t: max(1, min(r, MAX_RUNS)) for t, r in runs.items()}
+
+    def owns(self, bp_id: int) -> bool:
+        """A blueprint listed as owned, or an original your characters hold."""
+        return bp_id in self.owned_blueprints or bp_id in self.character_blueprints
+
+    def me_te(self, bp_id: int) -> tuple[BlueprintOverride, str] | None:
+        """An owned blueprint's ME/TE: set by hand, else your characters' original."""
+        if bp_id in self.blueprints:
+            return self.blueprints[bp_id], "owned (set ME/TE)"
+        if bp_id in self.character_blueprints:
+            return self.character_blueprints[bp_id], "owned (your original)"
+        return None
 
 
 INPUT_MODES = {

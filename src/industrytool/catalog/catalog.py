@@ -174,9 +174,10 @@ class Catalog:
         return None
 
     def _owned_access(self, bp_id: int) -> BlueprintAccess:
-        override = self.settings.blueprints.get(bp_id)
-        if override is not None:
-            return BlueprintAccess(override.me, override.te, description="owned (set ME/TE)")
+        owned = self.settings.me_te(bp_id)
+        if owned is not None:
+            me_te, description = owned
+            return BlueprintAccess(me_te.me, me_te.te, description=description)
         return BlueprintAccess(self.settings.default_me, self.settings.default_te)
 
     def is_npc_seeded(self, bp_id: int) -> bool:
@@ -206,7 +207,7 @@ class Catalog:
     def blueprint_access(
         self, bp_id: int, choice: InventionChoice | None = None
     ) -> BlueprintAccess | None:
-        if bp_id in self.settings.owned_blueprints:
+        if self.settings.owns(bp_id):
             return self._owned_access(bp_id)
         if self.can_invent(bp_id) or (self.assume_owned and self.static.inventors.get(bp_id)):
             result = self.invention(bp_id, choice.decryptor if choice else self.fixed_decryptor())
@@ -398,11 +399,7 @@ class Catalog:
         )
 
     def obtainable(self, bp_id: int) -> bool:
-        return (
-            self.can_invent(bp_id)
-            or self.is_npc_seeded(bp_id)
-            or bp_id in self.settings.owned_blueprints
-        )
+        return self.can_invent(bp_id) or self.is_npc_seeded(bp_id) or self.settings.owns(bp_id)
 
     def can_invent(self, bp_id: int) -> bool:
         """Whether ``bp_id`` can be invented from something you can get.
@@ -417,7 +414,7 @@ class Catalog:
             info = self.static.types.get(source)
             if info is not None and info.item.category_id == _RELIC_CATEGORY:
                 return True
-            if self.is_npc_seeded(source) or source in self.settings.owned_blueprints:
+            if self.is_npc_seeded(source) or self.settings.owns(source):
                 return True
         return False
 

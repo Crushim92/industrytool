@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from industrytool import __version__
-from industrytool.catalog import character_skills
+from industrytool.catalog import character_blueprints, character_skills
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
 from industrytool.catalog.planning import (
     PlannedProject,
@@ -30,7 +30,7 @@ from industrytool.catalog.planning import (
     plan_project,
     with_depth,
 )
-from industrytool.catalog.settings import MAX_RUNS, PriceSide, Settings
+from industrytool.catalog.settings import MAX_RUNS, BlueprintOverride, PriceSide, Settings
 from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Decision, Flag
@@ -535,13 +535,30 @@ class AppState:
     def with_characters(self, settings: Settings) -> Settings:
         """``settings`` with skills and slots from the characters, where it asks for
         them (see catalog.character_skills). Unchanged when no skills were read."""
-        if not (settings.skills.from_characters or settings.slots.from_characters):
+        if not settings.blueprints_from_characters and settings.character_blueprints:
+            settings = settings.model_copy(update={"character_blueprints": {}})
+        if not (
+            settings.skills.from_characters
+            or settings.slots.from_characters
+            or settings.blueprints_from_characters
+        ):
             return settings
+        settings = settings.model_copy(deep=True)
+        if settings.blueprints_from_characters:
+            snapshots = self.snapshot_store()
+            lists = [
+                snapshots.load(s.kind, s.owner_id, s.dataset) or []
+                for s in snapshots.list()
+                if s.dataset == "blueprints" and s.fetched_at is not None
+            ]
+            settings.character_blueprints = {
+                type_id: BlueprintOverride(me=me, te=te)
+                for type_id, (me, te) in character_blueprints.originals(lists).items()
+            }
         skills = self.character_skills()
         static = self.static
         if not skills or static is None:
             return settings
-        settings = settings.model_copy(deep=True)
         if settings.skills.from_characters:
             settings.skills.default_level = 0
             settings.skills.levels = {

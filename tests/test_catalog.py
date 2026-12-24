@@ -498,3 +498,20 @@ def test_excess_from_the_tree_matches_the_pooled_leftovers(static: StaticData, m
                     entry.info.item.name,
                     runs,
                 )
+
+
+def test_your_originals_count_as_owned_at_their_me_te(static: StaticData) -> None:
+    from industrytool.catalog.settings import BlueprintOverride
+
+    mine = ec_settings(
+        character_blueprints={fx.FACTION_MOD_BP: BlueprintOverride(me=8, te=14)},
+    )
+    catalog = Catalog(static, mine, PRICES, GAME)
+    assert {e.info.item.type_id: e for e in catalog.entries()}[fx.FACTION_MOD].obtainable
+    access = catalog.blueprint_access(fx.FACTION_MOD_BP)
+    assert access is not None and (access.me, access.te) == (8, 14)
+    assert access.description == "owned (your original)"
+    # ME/TE set by hand win over the original's.
+    mine.blueprints = {fx.FACTION_MOD_BP: BlueprintOverride(me=10, te=20)}
+    access = Catalog(static, mine, PRICES, GAME).blueprint_access(fx.FACTION_MOD_BP)
+    assert access is not None and (access.me, access.te) == (10, 20)

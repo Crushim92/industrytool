@@ -1444,6 +1444,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         },
         blueprints={k: v.model_dump() for k, v in overrides.items()},
         owned_blueprints=owned,
+        blueprints_from_characters=bool(form.get("blueprints_from_characters")),
         not_npc_seeded=not_seeded,
     )
     data["skills"].update(
