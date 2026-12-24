@@ -108,11 +108,11 @@ def can_read(roles: Iterable[str], scope: str) -> bool:
 
 @dataclass(frozen=True)
 class CorporationReads:
-    """Who can read each kind of corporation data: scope -> character names."""
+    """Who can read each kind of corporation data: scope -> characters."""
 
     corporation_id: int
     name: str
-    readers: Mapping[str, tuple[str, ...]]
+    readers: Mapping[str, tuple[Character, ...]]
 
 
 def corporation_reads(characters: Iterable[Character]) -> list[CorporationReads]:
@@ -124,7 +124,7 @@ def corporation_reads(characters: Iterable[Character]) -> list[CorporationReads]
     result = []
     for corporation_id, members in by_corporation.items():
         readers = {
-            scope: tuple(c.name for c in members if scope in c.scopes and can_read(c.roles, scope))
+            scope: tuple(c for c in members if scope in c.scopes and can_read(c.roles, scope))
             for scope in CORPORATION_ROLES
         }
         result.append(CorporationReads(corporation_id, members[0].corporation_name, readers))

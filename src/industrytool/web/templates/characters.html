@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Characters · The Black Book{% endblock %}
+{% macro data_cell(snap) %}
+  {%- if not snap %}<span class="muted">—</span>
+  {%- elif snap.problem %}<span class="error" title="Last good read {{ snap.fetched_at | age }}">{{ snap.problem }}</span>
+  {%- else %}{{ "{:,}".format(snap.rows) }} <span class="muted">{{ snap.fetched_at | age }}</span>{% endif %}
+{%- endmacro %}
 {% block body %}
 <section class="panel">
   <h2>Characters</h2>
@@ -44,13 +49,35 @@
       {% endfor %}
     </table>
     <form method="post" action="/characters/check" class="inline">
-      <button class="small secondary" {{ 'disabled' if jobs.characters.running }}>Check again</button>
+      <button class="small secondary" {{ 'disabled' if jobs.characters.running }}>Read again</button>
     </form>
-    <p class="muted">Check again reads each character's corporation and roles. Remove forgets a
+    <p class="muted">Read again checks each character's corporation and roles and reads its data. Remove forgets a
       login here. To cut off this app everywhere, revoke it at
       <a href="https://community.eveonline.com/support/third-party-applications/" rel="noreferrer">EVE's third-party applications page</a>.</p>
   {% elif client_id %}
     <p class="muted">No characters yet.</p>
+  {% endif %}
+
+  {% if characters %}
+    <h3>Data read</h3>
+    <p class="muted">Entries in the latest read of each, and how old it is. EVE refreshes these
+      every 5 minutes to an hour; reading again sooner gets the same copy.</p>
+    <table class="compact">
+      <tr><th></th>{% for d in datasets.character %}<th class="num">{{ d.label }}</th>{% endfor %}</tr>
+      {% for c in characters %}
+        <tr><td>{{ c.name }}</td>
+          {% for d in datasets.character %}<td class="num">{{ data_cell(snapshots.get(("character", c.character_id, d.name))) }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </table>
+    {% if corporations %}
+      <table class="compact">
+        <tr><th></th>{% for d in datasets.corporation %}<th class="num">{{ d.label }}</th>{% endfor %}</tr>
+        {% for corp in corporations %}
+          <tr><td>{{ corp.name }}</td>
+            {% for d in datasets.corporation %}<td class="num">{{ data_cell(snapshots.get(("corporation", corp.corporation_id, d.name))) }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </table>
+    {% endif %}
   {% endif %}
 
   <h3>Corporation data</h3>
@@ -62,7 +89,7 @@
       <tr><th>Reads</th><th>Read by</th></tr>
       {% for scope, (what, roles) in corporation_roles.items() %}
         <tr><td>{{ what }}</td>
-          <td>{% if corp.readers[scope] %}{{ corp.readers[scope] | join(", ") }}
+          <td>{% if corp.readers[scope] %}{{ corp.readers[scope] | map(attribute="name") | join(", ") }}
               {% else %}<span class="muted">nobody: needs {{ roles | join(" or ") }}</span>{% endif %}</td></tr>
       {% endfor %}
     </table>

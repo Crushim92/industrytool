@@ -101,13 +101,25 @@ class FakeLogin:
 
 
 class FakeEsi:
-    """ESI's character, corporation and roles routes. Logged-in routes need a token
-    that ``login`` issued for that character."""
+    """ESI's character, corporation and data routes. Logged-in routes need a token
+    that ``login`` issued for that character; corporation routes need roles."""
 
     def __init__(self, login: FakeLogin, roles: list[str] | None = None) -> None:
         self.login = login
         self.roles = roles if roles is not None else ["Factory_Manager"]
         self.requests: list[httpx.Request] = []
+        c, corp = f"/characters/{login.character_id}/", "/corporations/98000001/"
+        # Logged-in routes and what they send; lists are paged two to a page if asked.
+        self.data: dict[str, Any] = {
+            f"{c}orders/": [{"order_id": 1}],
+            f"{c}industry/jobs/": [{"job_id": 1}, {"job_id": 2}],
+            f"{c}assets/": [{"item_id": n} for n in range(5)],
+            f"{c}skills/": {"skills": [{"skill_id": 3380}, {"skill_id": 3388}], "total_sp": 1},
+            f"{c}blueprints/": [],
+            f"{c}wallet/transactions/": [{"transaction_id": 7}],
+            f"{corp}industry/jobs/": [{"job_id": 10}, {"job_id": 11}, {"job_id": 12}],
+            **{f"{corp}wallets/{d}/transactions/": [{"transaction_id": d}] for d in range(1, 8)},
+        }
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -120,10 +132,30 @@ class FakeEsi:
             return httpx.Response(200, json={"name": self.login.name, "corporation_id": 98000001})
         if path == "/corporations/98000001/":
             return httpx.Response(200, json={"name": "Test Corp", "ticker": "TEST"})
+        auth = request.headers.get("authorization", "")
+        if not auth:
+            return httpx.Response(401, json={"error": "not logged in"})
+        claims = jwt.decode(auth.removeprefix("Bearer "), options={"verify_signature": False})
+        if claims["sub"] != f"CHARACTER:EVE:{cid}":
+            return httpx.Response(403, json={"error": "token is for someone else"})
         if path == f"/characters/{cid}/roles/":
-            auth = request.headers.get("authorization", "")
-            claims = jwt.decode(auth.removeprefix("Bearer "), options={"verify_signature": False})
-            if claims["sub"] != f"CHARACTER:EVE:{cid}":
-                return httpx.Response(403, json={"error": "token is for someone else"})
             return httpx.Response(200, json={"roles": self.roles})
-        return httpx.Response(404, json={"error": "not found"})
+        corp = "/corporations/98000001/"
+        needs = {f"{corp}industry/jobs/": "Factory_Manager", f"{corp}wallets/": "Accountant"}
+        for prefix, role in needs.items():
+            if path.startswith(prefix) and role not in self.roles:
+                return httpx.Response(403, json={"error": "missing role"})
+        data = self.data.get(path)
+        if data is None:
+            return httpx.Response(404, json={"error": "not found"})
+        if isinstance(data, list) and "page" in request.url.params:
+            pages = [data[i : i + 2] for i in range(0, len(data), 2)] or [[]]
+            return httpx.Response(
+                200,
+                json=pages[int(request.url.params["page"]) - 1],
+                headers={
+                    "X-Pages": str(len(pages)),
+                    "Last-Modified": "Thu, 24 Dec 2026 12:00:00 GMT",
+                },
+            )
+        return httpx.Response(200, json=data)

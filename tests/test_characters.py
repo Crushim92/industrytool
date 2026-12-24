@@ -7,9 +7,11 @@ import time
 import pytest
 
 from industrytool.config import EsiConfig
-from industrytool.esi import EsiClient, HttpCache
+from industrytool.esi import EsiClient, EsiError, HttpCache
+from industrytool.esi.character_data import CHARACTER_DATASETS, CORPORATION_DATASETS, count, read
 from industrytool.esi.characters import (
     RENEW_EARLY_SECONDS,
+    CorporationReads,
     NotLoggedIn,
     Sessions,
     can_read,
@@ -19,6 +21,7 @@ from industrytool.esi.characters import (
 from industrytool.esi.sso import SCOPES, LoginRefused, Sso
 from industrytool.store import connect
 from industrytool.store.character_store import Character, CharacterStore
+from industrytool.store.snapshot_store import SnapshotStore
 from tests.sso_fake import CONFIG, FakeEsi, FakeLogin
 
 
@@ -102,6 +105,10 @@ def character(name: str, corp: int, roles: tuple[str, ...], problem: str = "") -
     )
 
 
+def names(corp: CorporationReads, scope: str) -> list[str]:
+    return [c.name for c in corp.readers[scope]]
+
+
 def test_who_can_read_each_kind_of_corporation_data() -> None:
     assert can_read(["Director"], "esi-assets.read_corporation_assets.v1")
     assert can_read(["Trader"], "esi-markets.read_corporation_orders.v1")
@@ -116,7 +123,51 @@ def test_who_can_read_each_kind_of_corporation_data() -> None:
         ]
     )
     one, two = corps
-    assert one.readers["esi-industry.read_corporation_jobs.v1"] == ("Ann", "Bo")
-    assert one.readers["esi-assets.read_corporation_assets.v1"] == ("Bo",)
-    assert two.readers["esi-markets.read_corporation_orders.v1"] == ("Cy",)
-    assert two.readers["esi-assets.read_corporation_assets.v1"] == ()  # Dee's login failed
+    assert names(one, "esi-industry.read_corporation_jobs.v1") == ["Ann", "Bo"]
+    assert names(one, "esi-assets.read_corporation_assets.v1") == ["Bo"]
+    assert names(two, "esi-markets.read_corporation_orders.v1") == ["Cy"]
+    assert names(two, "esi-assets.read_corporation_assets.v1") == []  # Dee's login failed
+
+
+def test_reading_datasets() -> None:
+    fake = FakeLogin()
+    sessions, _ = setup(fake)
+    fake_esi = FakeEsi(fake, roles=["Accountant"])
+    cache = HttpCache(":memory:")
+    esi = EsiClient(EsiConfig(contact="t@example.com"), cache, transport=fake_esi.transport())
+    login = sessions.login(fake.character_id)
+    mine = {d.name: d for d in CHARACTER_DATASETS}
+    corp = {d.name: d for d in CORPORATION_DATASETS}
+    try:
+        assets = read(esi, login, mine["assets"], fake.character_id)
+        assert [a["item_id"] for a in assets] == [0, 1, 2, 3, 4]  # three pages
+        assert count(read(esi, login, mine["skills"], fake.character_id)) == 2
+        read(esi, login, mine["jobs"], fake.character_id)
+        assert fake_esi.requests[-1].url.params["include_completed"] == "true"
+
+        wallets = read(esi, login, corp["transactions"], 98000001)
+        assert [w["division"] for w in wallets] == [1, 2, 3, 4, 5, 6, 7]
+        with pytest.raises(EsiError) as refused:  # no Factory_Manager role
+            read(esi, login, corp["jobs"], 98000001)
+        assert refused.value.status_code == 403
+    finally:
+        esi.close()
+        cache.close()
+    assert count([]) == 0
+
+
+def test_snapshots_keep_the_last_good_copy() -> None:
+    now = [10.0]
+    store = SnapshotStore(connect(":memory:"), clock=lambda: now[0])
+    store.save("character", 1, "orders", [{"order_id": 1}], 1, read_by=1)
+    now[0] = 20.0
+    store.save_problem("character", 1, "orders", "ESI 500", read_by=1)
+    store.save_problem("corporation", 5, "assets", "ESI 403", read_by=1)
+
+    assert store.load("character", 1, "orders") == [{"order_id": 1}]
+    assert store.load("corporation", 5, "assets") is None
+    (orders,) = [s for s in store.list() if s.dataset == "orders"]
+    assert (orders.rows, orders.fetched_at, orders.problem) == (1, 10.0, "ESI 500")
+
+    store.delete_owner("character", 1)
+    assert [s.kind for s in store.list()] == ["corporation"]

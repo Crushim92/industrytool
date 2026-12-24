@@ -54,6 +54,12 @@ from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
 from industrytool.engine.types import Activity
+from industrytool.esi.character_data import (
+    CHARACTER,
+    CHARACTER_DATASETS,
+    CORPORATION,
+    CORPORATION_DATASETS,
+)
 from industrytool.esi.characters import corporation_reads
 from industrytool.esi.sso import CHARACTER_SCOPES, CORPORATION_ROLES, SsoError
 from industrytool.store.project_store import Project, ProjectStore
@@ -909,6 +915,8 @@ def create_app(
             "characters.html",
             characters=characters,
             corporations=corporation_reads(characters),
+            snapshots={(s.kind, s.owner_id, s.dataset): s for s in state.snapshot_store().list()},
+            datasets={CHARACTER: CHARACTER_DATASETS, CORPORATION: CORPORATION_DATASETS},
             missing={
                 c.character_id: [s for s in CHARACTER_SCOPES if s not in c.scopes]
                 for c in characters
@@ -957,6 +965,7 @@ def create_app(
     @app.post("/characters/{character_id}/delete")
     def character_delete(character_id: int) -> Response:
         state.character_store().delete(character_id)
+        state.snapshot_store().delete_owner(CHARACTER, character_id)
         state.sessions.forget(character_id)
         return RedirectResponse("/characters", status_code=303)
 

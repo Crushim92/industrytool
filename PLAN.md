@@ -435,8 +435,12 @@ look profitable. Rows show "loading" until their history arrives.
          "log in again". The check reads each character's corporation and roles, and the
          Characters page shows who can do each corporation read (a Director counts for
          every role: to confirm against a real corporation read in 5c).
-       - 5c, readers for orders, jobs, assets, skills, blueprints and wallet, character
-         and corporation, saved as snapshots.
+       - 5c, readers: built 2026-12-24 (esi/character_data.py, store/snapshot_store.py).
+         Orders, jobs (with completed), assets, skills, blueprints and wallet
+         transactions per character; the same but skills per corporation, through the
+         first character whose roles allow each. Saved as ESI sends them; a failed read
+         keeps the last good copy. Corporation jobs include every member's: filter by
+         installer_id to the user's characters when using them.
 
 Each phase ends with `make check` passing, then a commit once the user approves it.
 

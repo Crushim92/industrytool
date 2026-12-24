@@ -91,4 +91,14 @@ APP_MIGRATIONS = (
         ALTER TABLE characters ADD COLUMN problem TEXT NOT NULL DEFAULT '';
         """,
     ),
+    Migration(
+        9,
+        """
+        CREATE TABLE snapshots (
+            kind TEXT NOT NULL, owner_id INTEGER NOT NULL, dataset TEXT NOT NULL,
+            json TEXT NOT NULL, rows INTEGER NOT NULL, fetched_at REAL,
+            read_by INTEGER, problem TEXT NOT NULL,
+            PRIMARY KEY (kind, owner_id, dataset)) WITHOUT ROWID;
+        """,
+    ),
 )

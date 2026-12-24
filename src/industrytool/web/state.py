@@ -33,9 +33,17 @@ from industrytool.config import Config, load_game_constants
 from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
-from industrytool.esi import EsiClient, HttpCache
+from industrytool.esi import EsiClient, HttpCache, character_data
 from industrytool.esi import characters as esi_characters
-from industrytool.esi.characters import Sessions
+from industrytool.esi.character_data import (
+    CHARACTER,
+    CHARACTER_DATASETS,
+    CORPORATION,
+    CORPORATION_DATASETS,
+    Dataset,
+)
+from industrytool.esi.characters import CharacterLogin, Sessions, corporation_reads
+from industrytool.esi.client import CircuitOpenError, EsiError
 from industrytool.esi.sso import LoginRefused, LoginStarts, Sso
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
@@ -46,6 +54,7 @@ from industrytool.store import connect
 from industrytool.store.character_store import CharacterStore
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.store.settings_store import SettingsStore
+from industrytool.store.snapshot_store import SnapshotStore
 from industrytool.store.stock_store import StockStore
 
 log = logging.getLogger(__name__)
@@ -225,6 +234,9 @@ class AppState:
     def character_store(self) -> CharacterStore:
         return CharacterStore(connect(self.db_path))
 
+    def snapshot_store(self) -> SnapshotStore:
+        return SnapshotStore(connect(self.db_path))
+
     def sso(self) -> Sso:
         """The EVE login client. Raises SsoError when no client ID is configured."""
         with self.lock:
@@ -344,36 +356,79 @@ class AppState:
         return self._run(name, message, target)
 
     def start_character_check(self) -> bool:
-        return self._run("characters", "Checking characters", self._check_characters)
+        return self._run("characters", "Reading characters", self._update_characters)
 
-    def _check_characters(self) -> None:
-        """Each character's corporation and roles; a refused login is marked."""
+    def _update_characters(self) -> None:
+        """Check each character's corporation and roles, then read its data and its
+        corporation's. A refused login is marked; a failed read keeps the last copy."""
         store = self.character_store()
-        characters = store.list()
+        snapshots = self.snapshot_store()
         job = self.jobs["characters"]
-        job.total = len(characters)
         cache = HttpCache(self.db_path.with_name("http_cache.sqlite3"))
         esi = EsiClient(self.config.esi, cache, transport=self.esi_transport)
         try:
+            characters = store.list()
+            job.total = len(characters) * (1 + len(CHARACTER_DATASETS))
             for c in characters:
+                login = self.sessions.login(c.character_id)
                 try:
-                    found = esi_characters.check(esi, self.sessions.login(c.character_id))
+                    found = esi_characters.check(esi, login)
+                    store.set_checked(
+                        c.character_id, found.corporation_id, found.corporation_name, found.roles
+                    )
+                    job.done += 1
+                    for dataset in CHARACTER_DATASETS:
+                        if dataset.scope in c.scopes:
+                            self._read(esi, snapshots, login, CHARACTER, c.character_id, dataset)
+                        job.done += 1
                 except LoginRefused:
                     self.sessions.forget(c.character_id)
                     store.set_problem(c.character_id, "EVE refused the login: log in again.")
                 except esi_characters.NotLoggedIn:
-                    pass  # removed while the check ran
+                    pass  # removed while this ran
+                except CircuitOpenError:
+                    raise
                 except Exception as e:
                     log.exception("checking %s failed", c.name)
                     store.set_problem(c.character_id, f"Check failed: {e}")
-                else:
-                    store.set_checked(
-                        c.character_id, found.corporation_id, found.corporation_name, found.roles
-                    )
-                job.done += 1
+
+            for corp in corporation_reads(store.list()):
+                for dataset in CORPORATION_DATASETS:
+                    readers = corp.readers[dataset.scope]
+                    if not readers:
+                        continue
+                    login = self.sessions.login(readers[0].character_id)
+                    try:
+                        self._read(esi, snapshots, login, CORPORATION, corp.corporation_id, dataset)
+                    except LoginRefused:
+                        self.sessions.forget(login.character_id)
+                        store.set_problem(
+                            login.character_id, "EVE refused the login: log in again."
+                        )
         finally:
             esi.close()
             cache.close()
+
+    @staticmethod
+    def _read(
+        esi: EsiClient,
+        snapshots: SnapshotStore,
+        login: CharacterLogin,
+        kind: str,
+        owner_id: int,
+        dataset: Dataset,
+    ) -> None:
+        """Read one dataset into its snapshot; an ESI refusal is recorded on it."""
+        try:
+            data = character_data.read(esi, login, dataset, owner_id)
+        except EsiError as e:
+            snapshots.save_problem(
+                kind, owner_id, dataset.name, f"ESI {e.status_code}", login.character_id
+            )
+            return
+        snapshots.save(
+            kind, owner_id, dataset.name, data, character_data.count(data), login.character_id
+        )
 
     def start_evaluate(self) -> bool:
         return self._run("evaluate", "Costing every item", self._evaluate_all)
