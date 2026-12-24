@@ -43,6 +43,35 @@
 
 {% if changes %}
 {% set standing = changes.standing %}
+{% if health %}
+<section class="panel">
+  <h2>Health of the standing plan</h2>
+  <p class="muted">How each item's market is doing, from the last price refresh and market history.
+    <b>Watch</b>: keep selling but look again next week. <b>Rotate out</b>: the market has turned
+    against it. Refresh prices and history before deciding.</p>
+  <table class="compact">
+    <tr><th>Item</th><th>Status</th><th class="num">Units/cycle</th>
+      <th class="num" title="Your units per cycle as a share of what the region sells in a cycle">Share</th>
+      <th class="num" title="Today's cheapest sell price over the 30-day average traded price">Price vs avg</th>
+      <th class="num" title="Last 7 days' sales over the 30-day average">Sales vs avg</th>
+      <th class="num" title="Units on sell orders, in days of sales">Days listed</th>
+      <th class="num" title="Sell prices within 2% of the cheapest">Close sellers</th>
+      <th>Why</th></tr>
+    {% for h in health %}
+      {% set sig = h.signals %}
+      <tr><td>{{ names.get(h.type_id, h.type_id) }}</td>
+        <td class="{{ 'neg' if h.health.status == 'rotate out' else 'warn' if h.health.status == 'watch' else 'pos' }}">{{ h.health.status | capitalize }}</td>
+        <td class="num">{{ '{:,}'.format(h.units) }}</td>
+        <td class="num">{{ h.share | pct if h.share is not none else '' }}</td>
+        <td class="num">{{ '{:.0%}'.format(sig.premium) if sig and sig.premium is not none else '' }}</td>
+        <td class="num">{{ '{:.0%}'.format(sig.trend) if sig and sig.trend is not none else '' }}</td>
+        <td class="num">{{ '{:.1f}'.format(sig.days_listed) if sig and sig.days_listed is not none else '' }}</td>
+        <td class="num">{{ sig.near_best if sig else '' }}</td>
+        <td>{{ h.health.reasons | join('; ') }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
 <section class="panel">
   <h2>Changes to the standing plan: <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h2>
   {% if changes.changes %}

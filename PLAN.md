@@ -404,7 +404,11 @@ look profitable. Rows show "loading" until their history arrives.
        again instead of shrinking every item. On the user's data it picks 14 items making
        about 2.2b a week on 19b, close to the research's 2.3b on 19.8b.
     2. **Health check** on each standing item from the market signals: OK, watch, or
-       rotate out, with the reason.
+       rotate out, with the reason. Built 2026-12-24 (market/signals.health; a table on
+       the Weekly page). Limits for leaving are looser than the screen for entering, so
+       items don't flip week to week: watch at price 10% under its average, sales under
+       70%, 12 days listed, traded under 20 days, or over 15 close sellers; rotate out at
+       20% under, 50%, 20 days, under 10 days, or losing money at its weekly size.
     3. **Rotation**: rotating an item out benches it for some weeks; the weekly changes
        replace it, preferring items that use components and reactions already run.
     4. **Weekly routine view**: what to start on reaction day, invention day and each

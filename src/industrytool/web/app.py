@@ -722,6 +722,11 @@ def create_app(
             weekly.start_sizing(state)
         changes = weekly_changes()
         suggestion = changes.target if changes else weekly_suggestion()
+        health = (
+            weekly.standing_health(state, state.settings, state.results.rows, changes.standing)
+            if changes
+            else []
+        )
         static = state.static
         return render(
             request,
@@ -729,6 +734,7 @@ def create_app(
             suggestion=suggestion,
             changes=changes,
             sized=weekly.sizes_current(state),
+            health=health,
             names=({t: info.item.name for t, info in static.types.items()} if static else {}),
             settings=state.settings,
         )

@@ -843,6 +843,18 @@ def test_weekly_candidates_are_costed_at_their_weekly_size(
     assert not weekly.sizes_current(state)
 
 
+def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    page = text(client.get("/weekly").text)
+    section = page.split("Health of the standing plan")[1].split("Changes to the standing plan")[0]
+    # No history stored in the test database: both items are watched for it.
+    assert section.count("no market history") == 2 and section.count("Watch") >= 2
+    assert "Damage Control II" in section and "Rifter" in section
+    assert state.settings.weekly.standing_project is not None
+
+
 def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]

@@ -33,7 +33,7 @@ from industrytool.engine.allocate import (
 )
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
-from industrytool.market.signals import MarketSignals
+from industrytool.market.signals import Health, MarketSignals, Status, health
 from industrytool.store.project_store import Project
 from industrytool.web.state import AppState, Row, Sized
 
@@ -435,3 +435,41 @@ def standing_changes(
             problem = str(exc)
     fits = schedule is not None and not problem
     return replace(result, planned=planned, schedule=schedule, fits=fits, problem=problem)
+
+
+# -- health of the standing plan ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ItemHealth:
+    type_id: int
+    units: int  # per cycle in the standing plan
+    health: Health
+    signals: MarketSignals | None
+    share: Decimal | None  # of the item's sales over a cycle
+
+
+def standing_health(
+    state: AppState, settings: Settings, rows: Iterable[Row], standing: Project
+) -> list[ItemHealth]:
+    """Each standing item's market health, worst first."""
+    wanted = {i.type_id for i in standing.items}
+    rows = [r for r in rows if r.type_id in wanted]
+    signals = state.market_signals(settings, rows)
+    sizes = state.weekly_sizes if sizes_current(state) else {}
+    cycle = settings.slots.cycle_days
+    order = {Status.ROTATE: 0, Status.WATCH: 1, Status.OK: 2}
+    out = []
+    for item in standing.items:
+        sig = signals.get(item.type_id)
+        size = sizes.get(item.type_id)
+        out.append(
+            ItemHealth(
+                item.type_id,
+                item.units,
+                health(sig, size.profit if size else None),
+                sig,
+                Decimal(item.units) / (sig.units_per_day * cycle) if sig else None,
+            )
+        )
+    return sorted(out, key=lambda h: (order[h.health.status], -h.units))
