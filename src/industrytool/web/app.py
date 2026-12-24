@@ -54,6 +54,7 @@ from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
 from industrytool.engine.types import Activity
+from industrytool.esi.characters import corporation_reads
 from industrytool.esi.sso import CHARACTER_SCOPES, CORPORATION_ROLES, SsoError
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web import lines, weekly
@@ -901,10 +902,13 @@ def create_app(
     @app.get("/characters", response_class=HTMLResponse)
     def characters_view(request: Request, added: str = "", error: str = "") -> HTMLResponse:
         characters = state.character_store().list()
+        if any(c.checked_at is None for c in characters):
+            state.start_character_check()
         return render(
             request,
             "characters.html",
             characters=characters,
+            corporations=corporation_reads(characters),
             missing={
                 c.character_id: [s for s in CHARACTER_SCOPES if s not in c.scopes]
                 for c in characters
@@ -941,11 +945,19 @@ def create_app(
         state.character_store().save(
             token.character_id, token.name, token.owner, token.scopes, token.refresh_token
         )
+        state.sessions.forget(token.character_id)
+        state.start_character_check()
         return RedirectResponse(f"/characters?{urlencode({'added': token.name})}", 303)
+
+    @app.post("/characters/check")
+    def characters_check() -> Response:
+        state.start_character_check()
+        return RedirectResponse("/characters", status_code=303)
 
     @app.post("/characters/{character_id}/delete")
     def character_delete(character_id: int) -> Response:
         state.character_store().delete(character_id)
+        state.sessions.forget(character_id)
         return RedirectResponse("/characters", status_code=303)
 
     @app.get("/settings", response_class=HTMLResponse)

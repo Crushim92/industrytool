@@ -36,6 +36,7 @@ class FakeLogin:
         # Tests change the token's claims through this.
         self.claims: Callable[[dict[str, Any]], dict[str, Any]] = lambda c: c
         self.refresh_tokens = iter(f"refresh-{n}" for n in range(1, 100))
+        self.refuse_refresh = False  # as when the login was revoked
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -77,7 +78,8 @@ class FakeLogin:
             )
         if path == "/v2/oauth/token":
             form = parse_qs(request.content.decode())
-            if form.get("code") == ["bad"]:
+            revoked = self.refuse_refresh and form.get("grant_type") == ["refresh_token"]
+            if form.get("code") == ["bad"] or revoked:
                 return httpx.Response(400, json={"error": "invalid_grant"})
             return httpx.Response(
                 200,
@@ -96,3 +98,32 @@ class FakeLogin:
     def form(self) -> dict[str, list[str]]:
         """The last token request's form."""
         return parse_qs(self.token_request().content.decode())
+
+
+class FakeEsi:
+    """ESI's character, corporation and roles routes. Logged-in routes need a token
+    that ``login`` issued for that character."""
+
+    def __init__(self, login: FakeLogin, roles: list[str] | None = None) -> None:
+        self.login = login
+        self.roles = roles if roles is not None else ["Factory_Manager"]
+        self.requests: list[httpx.Request] = []
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        path = request.url.path
+        cid = self.login.character_id
+        if path == f"/characters/{cid}/":
+            return httpx.Response(200, json={"name": self.login.name, "corporation_id": 98000001})
+        if path == "/corporations/98000001/":
+            return httpx.Response(200, json={"name": "Test Corp", "ticker": "TEST"})
+        if path == f"/characters/{cid}/roles/":
+            auth = request.headers.get("authorization", "")
+            claims = jwt.decode(auth.removeprefix("Bearer "), options={"verify_signature": False})
+            if claims["sub"] != f"CHARACTER:EVE:{cid}":
+                return httpx.Response(403, json={"error": "token is for someone else"})
+            return httpx.Response(200, json={"roles": self.roles})
+        return httpx.Response(404, json={"error": "not found"})

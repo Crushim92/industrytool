@@ -23,13 +23,17 @@
 
   {% if characters %}
     <table class="compact">
-      <tr><th>Character</th><th class="num">ID</th><th>Logged in</th><th>Missing permissions</th><th></th></tr>
+      <tr><th>Character</th><th>Corporation</th><th>Roles</th><th>Logged in</th><th>Checked</th><th>Status</th><th></th></tr>
       {% for c in characters %}
         <tr>
-          <td>{{ c.name }}</td>
-          <td class="num">{{ c.character_id }}</td>
+          <td>{{ c.name }} <span class="muted">{{ c.character_id }}</span></td>
+          <td>{{ c.corporation_name }}</td>
+          <td>{{ c.roles | join(", ") if c.roles else ("none" if c.checked_at and not c.problem else "") }}</td>
           <td>{{ c.updated_at | age }}</td>
-          <td>{% if missing[c.character_id] %}<span class="error">{{ missing[c.character_id] | join(", ") }}</span> (log in again){% else %}<span class="muted">none</span>{% endif %}</td>
+          <td>{{ c.checked_at | age }}</td>
+          <td>{% if c.problem %}<span class="error">{{ c.problem }}</span>
+              {% elif missing[c.character_id] %}<span class="error">Missing {{ missing[c.character_id] | join(", ") }}: log in again.</span>
+              {% elif c.checked_at %}OK{% else %}<span class="muted">checking…</span>{% endif %}</td>
           <td>
             <form method="post" action="/characters/{{ c.character_id }}/delete" class="inline"
                   data-ask="Forget the login of {{ c.name }}?" onsubmit="return confirm(this.dataset.ask)">
@@ -39,20 +43,36 @@
         </tr>
       {% endfor %}
     </table>
-    <p class="muted">Remove forgets a login here. To cut off this app everywhere, revoke it at
+    <form method="post" action="/characters/check" class="inline">
+      <button class="small secondary" {{ 'disabled' if jobs.characters.running }}>Check again</button>
+    </form>
+    <p class="muted">Check again reads each character's corporation and roles. Remove forgets a
+      login here. To cut off this app everywhere, revoke it at
       <a href="https://community.eveonline.com/support/third-party-applications/" rel="noreferrer">EVE's third-party applications page</a>.</p>
   {% elif client_id %}
     <p class="muted">No characters yet.</p>
   {% endif %}
 
   <h3>Corporation data</h3>
-  <p class="muted">Corporation reads also need a role in the corporation. One character with the
-    role is enough for the whole corporation.</p>
-  <table class="compact">
-    <tr><th>Reads</th><th>Needs any of these roles</th></tr>
-    {% for scope, (what, roles) in corporation_roles.items() %}
-      <tr><td>{{ what }}</td><td>{{ roles | join(", ") }}</td></tr>
-    {% endfor %}
-  </table>
+  <p class="muted">Corporation reads also need a role in the corporation (a Director holds every
+    role). One character with the role is enough for the whole corporation.</p>
+  {% for corp in corporations %}
+    <h4>{{ corp.name }}</h4>
+    <table class="compact">
+      <tr><th>Reads</th><th>Read by</th></tr>
+      {% for scope, (what, roles) in corporation_roles.items() %}
+        <tr><td>{{ what }}</td>
+          <td>{% if corp.readers[scope] %}{{ corp.readers[scope] | join(", ") }}
+              {% else %}<span class="muted">nobody: needs {{ roles | join(" or ") }}</span>{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <table class="compact">
+      <tr><th>Reads</th><th>Needs any of these roles</th></tr>
+      {% for scope, (what, roles) in corporation_roles.items() %}
+        <tr><td>{{ what }}</td><td>{{ roles | join(", ") }}</td></tr>
+      {% endfor %}
+    </table>
+  {% endfor %}
 </section>
 {% endblock %}

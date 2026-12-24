@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import time
 from decimal import Decimal as D
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 import pytest
@@ -1058,11 +1060,20 @@ def test_settings_blueprints_npcs_do_not_sell(tmp_path: Path) -> None:
     assert again["not_seeded"].strip() == "Damage Control I Blueprint"
 
 
+def wait_for(state: Any, job: str) -> None:
+    for _ in range(200):
+        if not state.jobs[job].running:
+            break
+        time.sleep(0.02)
+    assert not state.jobs[job].running and state.jobs[job].error is None
+
+
 def test_character_login(tmp_path: Path) -> None:
     from urllib.parse import parse_qs, urlsplit
 
     from industrytool.config import SsoConfig
-    from tests.sso_fake import CLIENT_ID, LOGIN, FakeLogin
+    from industrytool.esi.sso import SCOPES
+    from tests.sso_fake import CLIENT_ID, LOGIN, FakeEsi, FakeLogin
 
     client = make_client(tmp_path)
     r = client.get("/characters")
@@ -1072,7 +1083,9 @@ def test_character_login(tmp_path: Path) -> None:
     state = client.app.state.app_state  # type: ignore[attr-defined]
     state.config.sso = SsoConfig(client_id=CLIENT_ID, login_url=LOGIN)
     fake = FakeLogin()
+    fake.scopes = list(SCOPES)
     state.sso_transport = fake.transport()
+    state.esi_transport = FakeEsi(fake, roles=["Factory_Manager"]).transport()
     assert "Add character" in client.get("/characters").text
 
     r = client.post("/sso/login", follow_redirects=False)
@@ -1088,12 +1101,23 @@ def test_character_login(tmp_path: Path) -> None:
         "/sso/callback", params={"code": "c", "state": login_state}, follow_redirects=False
     )
     assert r.headers["location"].startswith("/characters?added=")
+    wait_for(state, "characters")
     page = client.get(r.headers["location"]).text
     assert "Logged in Test O&#39;Pilot" in page
-    assert "esi-assets.read_assets.v1" in page  # granted only skills: the rest are missing
     assert 'data-ask="Forget the login of Test O&#39;Pilot?"' in page
     saved = state.character_store().get(fake.character_id)
-    assert saved.refresh_token == "refresh-1"
+    assert (saved.corporation_name, saved.roles) == ("Test Corp [TEST]", ("Factory_Manager",))
+    assert saved.refresh_token == "refresh-2"  # renewed for the roles read
+    corp = text(page.split("Corporation data")[1])
+    assert "industry jobs Test O&#39;Pilot" in corp
+    assert "assets nobody: needs Director" in corp
+
+    # A revoked login is marked, not dropped.
+    fake.refuse_refresh = True
+    state.sessions.forget(fake.character_id)
+    client.post("/characters/check")
+    wait_for(state, "characters")
+    assert "EVE refused the login: log in again." in text(client.get("/characters").text)
 
     # The state is used up: a replayed callback fails.
     r = client.get("/sso/callback", params={"code": "c", "state": login_state})

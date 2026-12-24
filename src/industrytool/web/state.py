@@ -34,7 +34,9 @@ from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
-from industrytool.esi.sso import LoginStarts, Sso
+from industrytool.esi import characters as esi_characters
+from industrytool.esi.characters import Sessions
+from industrytool.esi.sso import LoginRefused, LoginStarts, Sso
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
 from industrytool.market.signals import MarketSignals, market_signals
@@ -178,6 +180,7 @@ class AppState:
             "history": JobStatus(),
             "sde": JobStatus(),
             "sizing": JobStatus(),
+            "characters": JobStatus(),
         }
         # The weekly candidates costed at their weekly size (see web.weekly), and the
         # (results, settings) versions they were costed for.
@@ -185,8 +188,11 @@ class AppState:
         self.weekly_sizes_for: tuple[float | None, int] | None = None
         # EVE character login: logins in progress, and the client (made when first used).
         self.logins = LoginStarts()
-        self.sso_transport: httpx.BaseTransport | None = None  # tests replace CCP
+        # Tests replace CCP's login server and ESI with these.
+        self.sso_transport: httpx.BaseTransport | None = None
+        self.esi_transport: httpx.BaseTransport | None = None
         self._sso: Sso | None = None
+        self.sessions = Sessions(self.sso, self.character_store)
         self._stop = threading.Event()
         self.load_static()
         self.load_prices()
@@ -336,6 +342,38 @@ class AppState:
     def start_job(self, name: str, message: str, target: Callable[[], None]) -> bool:
         """Run ``target`` in the background as job ``name``; False if it's running."""
         return self._run(name, message, target)
+
+    def start_character_check(self) -> bool:
+        return self._run("characters", "Checking characters", self._check_characters)
+
+    def _check_characters(self) -> None:
+        """Each character's corporation and roles; a refused login is marked."""
+        store = self.character_store()
+        characters = store.list()
+        job = self.jobs["characters"]
+        job.total = len(characters)
+        cache = HttpCache(self.db_path.with_name("http_cache.sqlite3"))
+        esi = EsiClient(self.config.esi, cache, transport=self.esi_transport)
+        try:
+            for c in characters:
+                try:
+                    found = esi_characters.check(esi, self.sessions.login(c.character_id))
+                except LoginRefused:
+                    self.sessions.forget(c.character_id)
+                    store.set_problem(c.character_id, "EVE refused the login: log in again.")
+                except esi_characters.NotLoggedIn:
+                    pass  # removed while the check ran
+                except Exception as e:
+                    log.exception("checking %s failed", c.name)
+                    store.set_problem(c.character_id, f"Check failed: {e}")
+                else:
+                    store.set_checked(
+                        c.character_id, found.corporation_id, found.corporation_name, found.roles
+                    )
+                job.done += 1
+        finally:
+            esi.close()
+            cache.close()
 
     def start_evaluate(self) -> bool:
         return self._run("evaluate", "Costing every item", self._evaluate_all)

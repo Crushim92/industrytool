@@ -81,4 +81,14 @@ APP_MIGRATIONS = (
             added_at REAL NOT NULL, updated_at REAL NOT NULL);
         """,
     ),
+    Migration(
+        8,
+        """
+        ALTER TABLE characters ADD COLUMN corporation_id INTEGER;
+        ALTER TABLE characters ADD COLUMN corporation_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE characters ADD COLUMN roles TEXT NOT NULL DEFAULT '';
+        ALTER TABLE characters ADD COLUMN checked_at REAL;
+        ALTER TABLE characters ADD COLUMN problem TEXT NOT NULL DEFAULT '';
+        """,
+    ),
 )

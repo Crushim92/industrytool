@@ -80,6 +80,10 @@ class SsoError(Exception):
     """A login or token refresh failed."""
 
 
+class LoginRefused(SsoError):
+    """EVE refused a code or refresh token: the character must log in again."""
+
+
 @dataclass(frozen=True)
 class Token:
     access_token: str
@@ -195,6 +199,8 @@ class Sso:
             )
         except httpx.HTTPError as e:
             raise SsoError(f"could not reach EVE's login server: {e}") from e
+        if response.status_code in (400, 401):
+            raise LoginRefused(f"EVE refused the login ({response.status_code}): {response.text}")
         if response.status_code != 200:
             raise SsoError(f"EVE's login server refused ({response.status_code}): {response.text}")
         body = response.json()

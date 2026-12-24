@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -56,6 +56,15 @@ class EsiResponse:
     headers: Mapping[str, str]
     from_cache: bool  # True if no network request was made at all
     expires_at: float  # unix seconds; do not request this resource again before then
+
+
+class Login(Protocol):
+    """A logged-in character: the ID, and a valid access token on demand."""
+
+    @property
+    def character_id(self) -> int: ...
+
+    def access_token(self) -> str: ...
 
 
 def _cache_key(path: str, params: Mapping[str, Any] | None) -> str:
@@ -129,8 +138,21 @@ class EsiClient:
 
     # -- public API ---------------------------------------------------------
 
-    def get(self, path: str, params: Mapping[str, Any] | None = None) -> EsiResponse:
+    def get(
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        login: Login | None = None,
+    ) -> EsiResponse:
+        """GET a resource, from the cache while it is fresh.
+
+        With ``login``, the request carries that character's access token and is
+        cached apart from everyone else's.
+        """
         key = _cache_key(path, params)
+        if login is not None:
+            key = f"character:{login.character_id} {key}"
         entry = self._cache.get(key)
         if entry is not None and self._clock() < entry.expires_at:
             return EsiResponse(
@@ -138,6 +160,8 @@ class EsiClient:
             )
 
         request_headers = {"If-None-Match": entry.etag} if entry and entry.etag else {}
+        if login is not None:
+            request_headers["Authorization"] = f"Bearer {login.access_token()}"
         response = self._send_with_retries(path, params, request_headers)
         now = self._clock()
 
@@ -180,7 +204,12 @@ class EsiClient:
         return EsiResponse(response.json(), headers, False, expires_at)
 
     def get_all_pages(
-        self, path: str, params: Mapping[str, Any] | None = None, *, max_attempts: int = 3
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        max_attempts: int = 3,
+        login: Login | None = None,
     ) -> list[Any]:
         """Fetch every page of an ``X-Pages`` paginated list endpoint.
 
@@ -197,7 +226,7 @@ class EsiClient:
         base = dict(params or {})
         pages: dict[int, EsiResponse] = {}
         for _ in range(max_attempts):
-            first = pages.get(1) or self.get(path, {**base, "page": 1})
+            first = pages.get(1) or self.get(path, {**base, "page": 1}, login=login)
             pages[1] = first
             total = max(1, _parse_int(first.headers.get("x-pages")) or 1)
             for page in list(pages):
@@ -207,11 +236,13 @@ class EsiClient:
             workers = min(self._cfg.parallel_pages, len(missing))
             if workers > 1:
                 with ThreadPoolExecutor(workers, thread_name_prefix="esi-page") as pool:
-                    fetched = pool.map(lambda p: self.get(path, {**base, "page": p}), missing)
+                    fetched = pool.map(
+                        lambda p: self.get(path, {**base, "page": p}, login=login), missing
+                    )
                     pages.update(zip(missing, fetched, strict=True))
             else:
                 for page in missing:
-                    pages[page] = self.get(path, {**base, "page": page})
+                    pages[page] = self.get(path, {**base, "page": page}, login=login)
 
             stamps = {page: resp.headers.get("last-modified") for page, resp in pages.items()}
             if len(set(stamps.values())) == 1:

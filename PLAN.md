@@ -430,7 +430,11 @@ look profitable. Rows show "loading" until their history arrives.
        - 5a, login: built 2026-12-24 (esi/sso.py, store/character_store.py, the
          Characters page). PKCE with the client ID only; tokens checked against CCP's
          published keys, issuer and audience.
-       - 5b, reading with a login: token refresh, the character's corporation and roles.
+       - 5b, reading with a login: built 2026-12-24 (esi/characters.py). Access tokens
+         in memory, renewed from the stored refresh token; a refused login is marked
+         "log in again". The check reads each character's corporation and roles, and the
+         Characters page shows who can do each corporation read (a Director counts for
+         every role: to confirm against a real corporation read in 5c).
        - 5c, readers for orders, jobs, assets, skills, blueprints and wallet, character
          and corporation, saved as snapshots.
 
