@@ -17,6 +17,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
+
+from industrytool import __version__
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
 from industrytool.catalog.planning import (
     PlannedProject,
@@ -31,12 +34,14 @@ from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.esi import EsiClient, HttpCache
+from industrytool.esi.sso import LoginStarts, Sso
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
 from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
 from industrytool.stock.parse import ParsedStock, parse_stock
 from industrytool.store import connect
+from industrytool.store.character_store import CharacterStore
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.store.settings_store import SettingsStore
 from industrytool.store.stock_store import StockStore
@@ -178,6 +183,10 @@ class AppState:
         # (results, settings) versions they were costed for.
         self.weekly_sizes: dict[int, Sized] = {}
         self.weekly_sizes_for: tuple[float | None, int] | None = None
+        # EVE character login: logins in progress, and the client (made when first used).
+        self.logins = LoginStarts()
+        self.sso_transport: httpx.BaseTransport | None = None  # tests replace CCP
+        self._sso: Sso | None = None
         self._stop = threading.Event()
         self.load_static()
         self.load_prices()
@@ -206,6 +215,21 @@ class AppState:
             store.sell_levels(market, ids),
             prices.sell if prices is not None else {},
         )
+
+    def character_store(self) -> CharacterStore:
+        return CharacterStore(connect(self.db_path))
+
+    def sso(self) -> Sso:
+        """The EVE login client. Raises SsoError when no client ID is configured."""
+        with self.lock:
+            if self._sso is None:
+                esi = self.config.esi
+                self._sso = Sso(
+                    self.config.sso,
+                    f"{esi.app_name}/{__version__} ({esi.contact})",
+                    transport=self.sso_transport,
+                )
+            return self._sso
 
     def _stock_store(self) -> StockStore:
         return StockStore(connect(self.db_path))

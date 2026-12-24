@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Characters · The Black Book{% endblock %}
+{% block body %}
+<section class="panel">
+  <h2>Characters</h2>
+  {% if added %}<div class="notice ok">Logged in {{ added }}.</div>{% endif %}
+  {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+
+  {% if not client_id %}
+    <p>Character login is off. To turn it on, register an app at
+      <a href="https://developers.eveonline.com/" rel="noreferrer">developers.eveonline.com</a>
+      with Callback URL <code>{{ callback_url }}</code>, then put its Client ID in
+      <code>config/config.yaml</code> under <code>sso: client_id:</code> and restart the app.</p>
+  {% else %}
+    <form method="post" action="/sso/login" class="inline">
+      <button>Add character</button>
+    </form>
+    <p class="muted">Opens EVE's login page. Log in once for each character. The app asks only to
+      read: orders, industry jobs, assets, skills, blueprints, wallet, and the same for the
+      character's corporation where the character's roles allow it. Logins are kept in this
+      computer's database and used only to call EVE's servers.</p>
+  {% endif %}
+
+  {% if characters %}
+    <table class="compact">
+      <tr><th>Character</th><th class="num">ID</th><th>Logged in</th><th>Missing permissions</th><th></th></tr>
+      {% for c in characters %}
+        <tr>
+          <td>{{ c.name }}</td>
+          <td class="num">{{ c.character_id }}</td>
+          <td>{{ c.updated_at | age }}</td>
+          <td>{% if missing[c.character_id] %}<span class="error">{{ missing[c.character_id] | join(", ") }}</span> (log in again){% else %}<span class="muted">none</span>{% endif %}</td>
+          <td>
+            <form method="post" action="/characters/{{ c.character_id }}/delete" class="inline"
+                  data-ask="Forget the login of {{ c.name }}?" onsubmit="return confirm(this.dataset.ask)">
+              <button class="small secondary">Remove</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </table>
+    <p class="muted">Remove forgets a login here. To cut off this app everywhere, revoke it at
+      <a href="https://community.eveonline.com/support/third-party-applications/" rel="noreferrer">EVE's third-party applications page</a>.</p>
+  {% elif client_id %}
+    <p class="muted">No characters yet.</p>
+  {% endif %}
+
+  <h3>Corporation data</h3>
+  <p class="muted">Corporation reads also need a role in the corporation. One character with the
+    role is enough for the whole corporation.</p>
+  <table class="compact">
+    <tr><th>Reads</th><th>Needs any of these roles</th></tr>
+    {% for scope, (what, roles) in corporation_roles.items() %}
+      <tr><td>{{ what }}</td><td>{{ roles | join(", ") }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

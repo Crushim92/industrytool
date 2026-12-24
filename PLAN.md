@@ -425,7 +425,14 @@ look profitable. Rows show "loading" until their history arrives.
        simulated for more cycles so the measured one has every stage. Buying stays on
        the Plan page (multibuy, hauls); the Routine page links to it and lists sales.
     5. **Character login (EVE SSO)**, then unsold tracking and "Week done" (leftovers into
-       stock) from the characters' orders, jobs and assets.
+       stock) from the characters' orders, jobs and assets. Both character and
+       corporation scopes, read only; tokens stay in the local database.
+       - 5a, login: built 2026-12-24 (esi/sso.py, store/character_store.py, the
+         Characters page). PKCE with the client ID only; tokens checked against CCP's
+         published keys, issuer and audience.
+       - 5b, reading with a login: token refresh, the character's corporation and roles.
+       - 5c, readers for orders, jobs, assets, skills, blueprints and wallet, character
+         and corporation, saved as snapshots.
 
 Each phase ends with `make check` passing, then a commit once the user approves it.
 

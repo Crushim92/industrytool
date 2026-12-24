@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Form, Query, Request
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
@@ -54,6 +54,7 @@ from industrytool.engine.depth import Walk
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
 from industrytool.engine.types import Activity
+from industrytool.esi.sso import CHARACTER_SCOPES, CORPORATION_ROLES, SsoError
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web import lines, weekly
 from industrytool.web.state import AppState, Row
@@ -895,6 +896,58 @@ def create_app(
 
     # -- settings ------------------------------------------------------------------------
 
+    # -- characters (EVE SSO) -----------------------------------------------------
+
+    @app.get("/characters", response_class=HTMLResponse)
+    def characters_view(request: Request, added: str = "", error: str = "") -> HTMLResponse:
+        characters = state.character_store().list()
+        return render(
+            request,
+            "characters.html",
+            characters=characters,
+            missing={
+                c.character_id: [s for s in CHARACTER_SCOPES if s not in c.scopes]
+                for c in characters
+            },
+            corporation_roles=CORPORATION_ROLES,
+            client_id=config.sso.client_id,
+            callback_url=config.sso.callback_url,
+            added=added,
+            error=error,
+        )
+
+    @app.post("/sso/login")
+    def sso_login() -> Response:
+        try:
+            login_state, challenge = state.logins.start()
+            url = state.sso().authorize_url(login_state, challenge)
+        except SsoError as e:
+            return _redirect_error(str(e))
+        return RedirectResponse(url, status_code=303)
+
+    @app.get("/sso/callback")
+    def sso_callback(
+        code: str = "", state_: str = Query("", alias="state"), error: str = ""
+    ) -> Response:
+        if error:
+            return _redirect_error(f"EVE's login was not finished ({error}).")
+        verifier = state.logins.take(state_) if state_ else None
+        if verifier is None or not code:
+            return _redirect_error("That login link is unknown or expired. Try again.")
+        try:
+            token = state.sso().exchange(code, verifier)
+        except SsoError as e:
+            return _redirect_error(str(e))
+        state.character_store().save(
+            token.character_id, token.name, token.owner, token.scopes, token.refresh_token
+        )
+        return RedirectResponse(f"/characters?{urlencode({'added': token.name})}", 303)
+
+    @app.post("/characters/{character_id}/delete")
+    def character_delete(character_id: int) -> Response:
+        state.character_store().delete(character_id)
+        return RedirectResponse("/characters", status_code=303)
+
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request, error: str = "", saved: str = "") -> HTMLResponse:
         try:
@@ -961,6 +1014,10 @@ def create_app(
         return RedirectResponse("/data", status_code=303)
 
     return app
+
+
+def _redirect_error(message: str) -> Response:
+    return RedirectResponse(f"/characters?{urlencode({'error': message})}", status_code=303)
 
 
 def _decryptor_profits(

@@ -1056,3 +1056,50 @@ def test_settings_blueprints_npcs_do_not_sell(tmp_path: Path) -> None:
     # Shown back by name, so saving the form again keeps it.
     again = dict(form_fields(client.get("/settings").text, "/settings"))
     assert again["not_seeded"].strip() == "Damage Control I Blueprint"
+
+
+def test_character_login(tmp_path: Path) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    from industrytool.config import SsoConfig
+    from tests.sso_fake import CLIENT_ID, LOGIN, FakeLogin
+
+    client = make_client(tmp_path)
+    r = client.get("/characters")
+    assert "Character login is off" in text(r.text)
+    assert "Director" in r.text  # the corporation roles table
+
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    state.config.sso = SsoConfig(client_id=CLIENT_ID, login_url=LOGIN)
+    fake = FakeLogin()
+    state.sso_transport = fake.transport()
+    assert "Add character" in client.get("/characters").text
+
+    r = client.post("/sso/login", follow_redirects=False)
+    assert r.status_code == 303
+    to_eve = urlsplit(r.headers["location"])
+    assert to_eve.netloc == "login.example"
+    login_state = parse_qs(to_eve.query)["state"][0]
+
+    r = client.get("/sso/callback", params={"code": "c", "state": "forged"})
+    assert "unknown or expired" in text(client.get(r.url).text)
+
+    r = client.get(
+        "/sso/callback", params={"code": "c", "state": login_state}, follow_redirects=False
+    )
+    assert r.headers["location"].startswith("/characters?added=")
+    page = client.get(r.headers["location"]).text
+    assert "Logged in Test O&#39;Pilot" in page
+    assert "esi-assets.read_assets.v1" in page  # granted only skills: the rest are missing
+    assert 'data-ask="Forget the login of Test O&#39;Pilot?"' in page
+    saved = state.character_store().get(fake.character_id)
+    assert saved.refresh_token == "refresh-1"
+
+    # The state is used up: a replayed callback fails.
+    r = client.get("/sso/callback", params={"code": "c", "state": login_state})
+    assert "unknown or expired" in text(r.text)
+    r = client.get("/sso/callback", params={"error": "access_denied"})
+    assert "not finished" in text(r.text)
+
+    client.post(f"/characters/{fake.character_id}/delete")
+    assert state.character_store().list() == []

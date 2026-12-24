@@ -72,4 +72,13 @@ APP_MIGRATIONS = (
             PRIMARY KEY (region_id, location_id, type_id, rank)) WITHOUT ROWID;
         """,
     ),
+    Migration(
+        7,
+        """
+        CREATE TABLE characters (
+            character_id INTEGER PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL,
+            scopes TEXT NOT NULL, refresh_token TEXT NOT NULL,
+            added_at REAL NOT NULL, updated_at REAL NOT NULL);
+        """,
+    ),
 )

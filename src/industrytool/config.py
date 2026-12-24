@@ -61,6 +61,22 @@ class HistoryConfig(BaseModel):
     max_age_hours: float = Field(default=20, gt=0)
 
 
+class SsoConfig(BaseModel):
+    """EVE character login (EVE SSO). See esi/sso.py.
+
+    The app logs in with PKCE, so it needs only the client ID, never the secret.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    # From the app registered at developers.eveonline.com. Empty: login is off.
+    client_id: str = ""
+    # Must match the registered Callback URL exactly.
+    callback_url: str = "http://127.0.0.1:8000/sso/callback"
+    login_url: str = "https://login.eveonline.com"
+    timeout_seconds: float = Field(default=30, gt=0)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,6 +84,7 @@ class Config(BaseModel):
     storage: StorageConfig = StorageConfig()
     sde: SdeConfig = SdeConfig()
     history: HistoryConfig = HistoryConfig()
+    sso: SsoConfig = SsoConfig()
 
 
 def load_config(path: Path) -> Config:

@@ -36,3 +36,10 @@ history:
   requests_per_minute: 80
   types_per_run: 300     # most promising items first; 300 takes about 4 minutes
   max_age_hours: 20      # ESI updates history daily; fresher items are skipped
+
+sso:
+  # Character login. Register an app at https://developers.eveonline.com/ with
+  # Callback URL below and the scopes listed in esi/sso.py, then paste its Client ID.
+  # The app logs in with PKCE: it never needs the client secret.
+  client_id: ""
+  callback_url: "http://127.0.0.1:8000/sso/callback"
