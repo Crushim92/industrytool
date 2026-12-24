@@ -7,6 +7,8 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from industrytool.store.db import owner_only
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS http_cache (
     cache_key     TEXT PRIMARY KEY,
@@ -33,7 +35,8 @@ class HttpCache:
 
     def __init__(self, path: Path | str) -> None:
         if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            # Will hold characters' data once logged-in reads are cached.
+            owner_only(Path(path))
         # Shared by the threads that fetch pages in parallel; the lock serializes use.
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._lock = threading.Lock()

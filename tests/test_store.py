@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import stat
+from pathlib import Path
+
 import pytest
 
 from industrytool.store import Migration, connect, migrate
@@ -42,3 +45,18 @@ def test_newer_database_is_refused() -> None:
 def test_bad_migration_list() -> None:
     with pytest.raises(ValueError):
         migrate(connect(":memory:"), [Migration(2, "SELECT 1"), Migration(1, "SELECT 1")])
+
+
+def test_databases_are_readable_by_their_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "data" / "app.sqlite3"
+    path.parent.mkdir()
+    path.parent.chmod(0o775)
+    connect(path).execute("CREATE TABLE t (x)")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    wal = path.with_name(path.name + "-wal")
+    assert not wal.exists() or stat.S_IMODE(wal.stat().st_mode) == 0o600
+
+    path.chmod(0o644)  # made by an older version
+    connect(path).close()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

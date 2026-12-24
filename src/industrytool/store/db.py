@@ -28,11 +28,26 @@ def connect(path: Path | str, *, read_only: bool = False) -> sqlite3.Connection:
             f"file:{Path(path).as_posix()}?mode=ro", uri=True, isolation_level=None
         )
     else:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        owner_only(Path(path))
         conn = sqlite3.connect(str(path), isolation_level=None)
         conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+def owner_only(path: Path) -> None:
+    """Make a database file, its WAL files and its folder readable by this user only.
+
+    The app database holds characters' login tokens. SQLite creates the -wal and -shm
+    files with the database file's mode, so creating it 0600 covers them too; files
+    made by older versions are tightened here.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.chmod(0o700)
+    path.touch(mode=0o600, exist_ok=True)
+    for file in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if file.exists():
+            file.chmod(0o600)
 
 
 def migrate(conn: sqlite3.Connection, migrations: Sequence[Migration]) -> int:
