@@ -68,6 +68,7 @@ from industrytool.esi.sso import (
     WALLETS_SCOPE,
     SsoError,
 )
+from industrytool.market.sales import undercut_orders
 from industrytool.stock.jobs import on_the_way, week_report
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.web import lines, weekly
@@ -897,6 +898,19 @@ def create_app(
                     if t not in in_plan:
                         leftovers.append((site, t, q, prices.get(t, Decimal(0)) * q))
         leftovers.sort(key=lambda x: -x[3])
+        # To do: finished plan items to list, and undercut orders to reprice.
+        cheapest = state.cheapest_sells(settings)
+        names_at = state.location_store().names()
+        to_list = sorted(
+            (
+                (t, names_at.get(loc, ("", 0.0))[0] or _unnamed(loc), units[t], cheapest.get(t))
+                for loc, units in state.hangars().items()
+                for t in in_plan
+                if units.get(t)
+            ),
+            key=lambda x: (x[0], -x[2]),
+        )
+        reprice = undercut_orders(state.sell_orders(), settings.market.station_id, cheapest)
         read = [
             s.fetched_at
             for s in state.snapshot_store().list()
@@ -911,6 +925,9 @@ def create_app(
             planned=planned,
             other_made=other_made,
             leftovers=leftovers[:40],
+            to_list=to_list,
+            reprice=reprice,
+            cheapest=cheapest,
             leftover_value=sum((x[3] for x in leftovers), Decimal(0)),
             sites=sorted(sites),
             standing=standing,

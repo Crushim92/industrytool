@@ -56,28 +56,17 @@ def own_sales(
     now: datetime,
 ) -> dict[int, OwnSales]:
     """Type ID -> your sales of it. ``cheapest`` is the hub's cheapest sell per type."""
-    orders: dict[int, dict[str, Any]] = {}
-    for listing in character_orders:
-        for o in listing:
-            orders[int(o["order_id"])] = o
-    for listing in corporation_orders:
-        for o in listing:
-            if o.get("issued_by") in character_ids:
-                orders[int(o["order_id"])] = o
-
     listed: Counter[int] = Counter()
     count: Counter[int] = Counter()
     undercut: Counter[int] = Counter()
-    for o in orders.values():
-        if o.get("is_buy_order"):
-            continue
-        type_id = int(o["type_id"])
-        listed[type_id] += int(o["volume_remain"])
-        count[type_id] += 1
-        best = cheapest.get(type_id)
-        price = Decimal(str(o["price"]))
-        if hub is not None and o.get("location_id") == hub and best is not None and best < price:
-            undercut[type_id] += 1
+    beaten = {o.order_id for o in undercut_orders(
+        sell_orders(character_orders, corporation_orders, character_ids), hub, cheapest
+    )}  # fmt: skip
+    for o in sell_orders(character_orders, corporation_orders, character_ids):
+        listed[o.type_id] += o.volume_remain
+        count[o.type_id] += 1
+        if o.order_id in beaten:
+            undercut[o.type_id] += 1
 
     since = now - timedelta(days=SOLD_DAYS)
     sold: Counter[int] = Counter()
@@ -117,6 +106,59 @@ def own_sales(
         )
         for type_id in set(listed) | set(sold) | set(held)
     }
+
+
+@dataclass(frozen=True)
+class SellOrder:
+    order_id: int
+    type_id: int
+    price: Decimal
+    volume_remain: int
+    location_id: int
+    issued: datetime
+
+
+def sell_orders(
+    character_orders: Iterable[Iterable[dict[str, Any]]],
+    corporation_orders: Iterable[Iterable[dict[str, Any]]],
+    character_ids: Collection[int],
+) -> list[SellOrder]:
+    """Your open sell orders, each once: corporation ones only if you issued them."""
+    raw: dict[int, dict[str, Any]] = {}
+    for listing in character_orders:
+        for o in listing:
+            raw[int(o["order_id"])] = o
+    for listing in corporation_orders:
+        for o in listing:
+            if o.get("issued_by") in character_ids:
+                raw[int(o["order_id"])] = o
+    return [
+        SellOrder(
+            order_id,
+            int(o["type_id"]),
+            Decimal(str(o["price"])),
+            int(o["volume_remain"]),
+            int(o.get("location_id", 0)),
+            _when(o["issued"]) if "issued" in o else datetime.min,
+        )
+        for order_id, o in raw.items()
+        if not o.get("is_buy_order")
+    ]
+
+
+def undercut_orders(
+    orders: Iterable[SellOrder], hub: int | None, cheapest: Mapping[int, Decimal]
+) -> list[SellOrder]:
+    """Your orders at the hub priced above its cheapest sell, the most ISK listed first."""
+    beaten = [
+        o
+        for o in orders
+        if hub is not None
+        and o.location_id == hub
+        and o.type_id in cheapest
+        and cheapest[o.type_id] < o.price
+    ]
+    return sorted(beaten, key=lambda o: -(o.price * o.volume_remain))
 
 
 def _when(raw: str) -> datetime:

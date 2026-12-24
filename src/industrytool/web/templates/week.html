@@ -51,6 +51,38 @@
   {% endif %}
 </section>
 
+{% if characters %}
+<section class="panel">
+  <h2>To do</h2>
+  <h3>List for sale</h3>
+  {% if to_list %}
+    <p class="muted">The standing plan's items sitting in your hangars, not on sell orders.</p>
+    <table class="compact">
+      <tr><th>Item</th><th>Where</th><th class="num">Units</th><th class="num">Cheapest sell at the hub</th></tr>
+      {% for type_id, where, units, price in to_list %}
+        <tr><td>{{ names.get(type_id, type_id) }}</td><td>{{ where }}</td><td class="num">{{ '{:,}'.format(units) }}</td><td class="num">{{ price | isk }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">Nothing: no standing-plan items in your hangars.</p>
+  {% endif %}
+  <h3>Reprice</h3>
+  {% if reprice %}
+    <p class="muted">Your sell orders at the hub priced above its cheapest sell, at the last price
+      refresh ({{ prices_at | age }}).</p>
+    <table class="compact">
+      <tr><th>Item</th><th class="num">Your price</th><th class="num">Cheapest</th><th class="num">Units left</th></tr>
+      {% for o in reprice %}
+        <tr><td>{{ names.get(o.type_id, o.type_id) }}</td><td class="num">{{ o.price | isk }}</td>
+          <td class="num">{{ cheapest[o.type_id] | isk }}</td><td class="num">{{ '{:,}'.format(o.volume_remain) }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">Nothing: none of your orders at the hub is undercut.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="panel">
   <h2>Left over at your build sites</h2>
   {% if not sites %}

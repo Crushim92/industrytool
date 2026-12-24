@@ -125,7 +125,20 @@ class FakeEsi:
         c, corp = f"/characters/{login.character_id}/", "/corporations/98000001/"
         # Logged-in routes and what they send; lists are paged two to a page if asked.
         self.data: dict[str, Any] = {
-            f"{c}orders/": [{"order_id": 1}],
+            f"{c}orders/": [
+                {
+                    "order_id": 1,
+                    "type_id": 2048,
+                    "price": 999999.0,
+                    "volume_remain": 3,
+                    "volume_total": 5,
+                    "location_id": STATION,
+                    "region_id": 10000002,
+                    "issued": "2026-12-20T00:00:00Z",
+                    "duration": 90,
+                    "is_corporation": False,
+                }
+            ],
             f"{c}industry/jobs/": [
                 job(1, "delivered", "2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z"),
                 job(2, "active", "2026-12-20T00:00:00Z", "2099-01-01T00:00:00Z", runs=4),

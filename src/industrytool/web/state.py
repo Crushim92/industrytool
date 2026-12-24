@@ -53,7 +53,7 @@ from industrytool.esi.client import CircuitOpenError, EsiError
 from industrytool.esi.sso import LoginRefused, LoginStarts, Sso
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
-from industrytool.market.sales import OwnSales, own_sales
+from industrytool.market.sales import OwnSales, SellOrder, own_sales, sell_orders
 from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
 from industrytool.stock import jobs as industry_jobs
@@ -262,21 +262,33 @@ class AppState:
                 )
             return self._sso
 
+    def loaded(self, kind: str, dataset: str) -> list[Any]:
+        """The last good read of a dataset for every character or corporation."""
+        snapshots = self.snapshot_store()
+        return [
+            snapshots.load(s.kind, s.owner_id, s.dataset) or []
+            for s in snapshots.list()
+            if s.kind == kind and s.dataset == dataset and s.fetched_at is not None
+        ]
+
+    def sell_orders(self) -> list[SellOrder]:
+        """Your open sell orders (see market.sales)."""
+        return sell_orders(
+            self.loaded(CHARACTER, "orders"),
+            self.loaded(CORPORATION, "orders"),
+            {c.character_id for c in self.character_store().list()},
+        )
+
+    def cheapest_sells(self, settings: Settings) -> dict[int, Decimal]:
+        return self._market_store().cheapest_sells(settings.market)
+
     def own_sales(self, settings: Settings, items: Collection[int]) -> dict[int, OwnSales] | None:
         """Your sales per item (see market.sales); None when no character is logged in.
         ``items`` are the standing plan's: corporation sales count for those only."""
         characters = self.character_store().list()
         if not characters:
             return None
-        snapshots = self.snapshot_store()
-
-        def loaded(kind: str, dataset: str) -> list[list[dict[str, Any]]]:
-            return [
-                snapshots.load(s.kind, s.owner_id, s.dataset) or []
-                for s in snapshots.list()
-                if s.kind == kind and s.dataset == dataset and s.fetched_at is not None
-            ]
-
+        loaded = self.loaded
         return own_sales(
             character_orders=loaded(CHARACTER, "orders"),
             corporation_orders=loaded(CORPORATION, "orders"),

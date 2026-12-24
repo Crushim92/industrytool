@@ -1152,9 +1152,12 @@ def test_character_login(tmp_path: Path) -> None:
     assert state.stock()[site] == {35: 7, fx.MOD_T2: 4}
 
     # The Week page: our jobs only (corporation job 12 is another member's).
+    state.cheapest_sells = lambda settings: {fx.MOD_T2: D(100)}  # the hub's book
     week = text(client.get("/week").text)
     assert "Running now 0 0 1" in week
     assert "Damage Control II 4" in week  # left over: not in a standing plan here
+    # To do: the Damage Control II order at 999,999 is above the hub's cheapest.
+    assert "Damage Control II 999,999.00 100.00 3" in week
     client.post("/week/done")
     assert len(state.settings.weekly.week_marks) == 1
     assert "Finished last week" in text(client.get("/week").text)
