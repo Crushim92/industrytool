@@ -1162,7 +1162,7 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         shipping_per_m3=dec("shipping_per_m3"),
         shipping_collateral_rate=dec("shipping_collateral_pct") / 100,
         shipping_in_per_m3=dec("shipping_in_per_m3"),
-        market_share=dec("market_share_pct", "15") / 100,
+        market_share=dec("market_share_pct", "5") / 100,
         custom_prices=custom,
         use_custom_prices=bool(form.get("use_custom_prices")),
     )

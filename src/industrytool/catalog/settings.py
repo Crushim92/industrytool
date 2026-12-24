@@ -133,8 +133,9 @@ class MarketSettingsModel(_Model):
     custom_prices: dict[int, Decimal] = Field(default_factory=dict)
     use_custom_prices: bool = True
     # Share of an item's daily sales (market history) we expect to take with our
-    # sell orders: sets the days to sell. 0.15 = 15%.
-    market_share: Decimal = Field(default=Decimal("0.15"), gt=0, le=1)
+    # sell orders: sets the days to sell. 0.05 = 5%: about a third of a day's
+    # volume each week, a share a steady seller can hold without a price war.
+    market_share: Decimal = Field(default=Decimal("0.05"), gt=0, le=1)
 
 
 class InventionSettings(_Model):

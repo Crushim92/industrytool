@@ -23,14 +23,14 @@ def row(type_id: int, **extra: object) -> Row:
 
 
 def test_a_row_becomes_a_candidate() -> None:
-    settings = Settings()  # 15% market share, 7-day cycle
+    settings = Settings()  # 5% market share, 7-day cycle
     result = candidates([row(1)], settings)
     (c,) = result.chosen
     assert c.units_per_step == 10 and c.profit == 200
     assert c.work[SlotKind.REACTION] == 2 * 86400
     assert c.work[SlotKind.SCIENCE] == D("0.5") * 86400
-    # 15% of 100 a day over 7 days is 105 units: 10 steps of 10.
-    assert c.max_steps == 10
+    # 5% of 100 a day over 7 days is 35 units: 3 whole steps of 10.
+    assert c.max_steps == 3
     # Out for 3 days of building plus up to a 7-day cycle of selling: 2 batches at once.
     assert c.capital == 2000
     assert result.rows[1].name == "Item 1"
