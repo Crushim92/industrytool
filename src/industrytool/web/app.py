@@ -534,9 +534,28 @@ def create_app(
                     )
                 )
         rows.sort()
+        assigned = state.location_store().sites()
+        names = state.location_store().names()
+        hangars = []
+        for location_id, units in state.hangars().items():
+            value = sum((prices.get(t, Decimal(0)) * q for t, q in units.items()), Decimal(0))
+            name = names.get(location_id, ("", 0.0))[0] or _unnamed(location_id)
+            hangars.append(
+                (
+                    name,
+                    location_id,
+                    len(units),
+                    sum(units.values()),
+                    value,
+                    assigned.get(location_id, ""),
+                )
+            )
+        hangars.sort(key=lambda h: (not h[5], -h[4]))
         return render(
             request,
             "stock.html",
+            hangars=hangars,
+            from_eve=set(assigned.values()),
             summary=summary,
             selected=selected,
             rows=rows,
@@ -559,6 +578,17 @@ def create_app(
             return PlainTextResponse(f"No build site called {site!r}.", status_code=400)
         report = state.save_stock(site, text, add=mode == "add")
         return stock_page(request, site, report)
+
+    @app.post("/stock/locations")
+    async def stock_locations(request: Request) -> Response:
+        form = await request.form()
+        sites = set(state.stock_sites())
+        chosen = {}
+        for key, value in form.items():
+            if key.startswith("site_") and key[5:].isdigit() and value in sites:
+                chosen[int(key[5:])] = str(value)
+        state.set_stock_locations(chosen)
+        return RedirectResponse("/stock", status_code=303)
 
     @app.post("/stock/delete")
     def stock_delete(site: str = Form(...)) -> Response:
@@ -1035,6 +1065,11 @@ def create_app(
         return RedirectResponse("/data", status_code=303)
 
     return app
+
+
+def _unnamed(location_id: int) -> str:
+    kind = "Station" if location_id < 1_000_000_000_000 else "Structure"
+    return f"{kind} {location_id}"
 
 
 def _redirect_error(message: str) -> Response:

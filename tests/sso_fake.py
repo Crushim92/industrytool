@@ -17,6 +17,8 @@ from industrytool.config import SsoConfig
 LOGIN = "https://login.example"
 CLIENT_ID = "test-client"
 CONFIG = SsoConfig(client_id=CLIENT_ID, login_url=LOGIN)
+# Where the fake character's assets are: Tritanium at a station, Pyerite at a structure.
+STATION, STRUCTURE = 60003760, 1035466617946
 
 
 def new_key() -> rsa.RSAPrivateKey:
@@ -113,7 +115,27 @@ class FakeEsi:
         self.data: dict[str, Any] = {
             f"{c}orders/": [{"order_id": 1}],
             f"{c}industry/jobs/": [{"job_id": 1}, {"job_id": 2}],
-            f"{c}assets/": [{"item_id": n} for n in range(5)],
+            f"{c}assets/": [
+                {
+                    "item_id": n,
+                    "location_id": STATION,
+                    "location_flag": "Hangar",
+                    "type_id": 34,
+                    "quantity": 100,
+                    "is_singleton": False,
+                }
+                for n in range(4)
+            ]
+            + [
+                {
+                    "item_id": 9,
+                    "location_id": STRUCTURE,
+                    "location_flag": "Hangar",
+                    "type_id": 35,
+                    "quantity": 7,
+                    "is_singleton": False,
+                }
+            ],
             f"{c}skills/": {"skills": [{"skill_id": 3380}, {"skill_id": 3388}], "total_sp": 1},
             f"{c}blueprints/": [],
             f"{c}wallet/transactions/": [{"transaction_id": 7}],
@@ -132,6 +154,8 @@ class FakeEsi:
             return httpx.Response(200, json={"name": self.login.name, "corporation_id": 98000001})
         if path == "/corporations/98000001/":
             return httpx.Response(200, json={"name": "Test Corp", "ticker": "TEST"})
+        if path == f"/universe/stations/{STATION}/":
+            return httpx.Response(200, json={"name": "Jita IV - Moon 4"})
         auth = request.headers.get("authorization", "")
         if not auth:
             return httpx.Response(401, json={"error": "not logged in"})
@@ -140,6 +164,8 @@ class FakeEsi:
             return httpx.Response(403, json={"error": "token is for someone else"})
         if path == f"/characters/{cid}/roles/":
             return httpx.Response(200, json={"roles": self.roles})
+        if path == f"/universe/structures/{STRUCTURE}/":
+            return httpx.Response(200, json={"name": "KQK - Sotiyo"})
         corp = "/corporations/98000001/"
         needs = {f"{corp}industry/jobs/": "Factory_Manager", f"{corp}wallets/": "Accountant"}
         for prefix, role in needs.items():

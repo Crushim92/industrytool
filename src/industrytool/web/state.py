@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -40,6 +41,7 @@ from industrytool.esi.character_data import (
     CHARACTER_DATASETS,
     CORPORATION,
     CORPORATION_DATASETS,
+    STRUCTURE_SCOPE,
     Dataset,
 )
 from industrytool.esi.characters import CharacterLogin, Sessions, corporation_reads
@@ -49,9 +51,11 @@ from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
 from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
+from industrytool.stock.assets import hangar_stock
 from industrytool.stock.parse import ParsedStock, parse_stock
 from industrytool.store import connect
 from industrytool.store.character_store import CharacterStore
+from industrytool.store.location_store import LocationStore
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.store.settings_store import SettingsStore
 from industrytool.store.snapshot_store import SnapshotStore
@@ -234,6 +238,9 @@ class AppState:
     def character_store(self) -> CharacterStore:
         return CharacterStore(connect(self.db_path))
 
+    def location_store(self) -> LocationStore:
+        return LocationStore(connect(self.db_path))
+
     def snapshot_store(self) -> SnapshotStore:
         return SnapshotStore(connect(self.db_path))
 
@@ -405,9 +412,79 @@ class AppState:
                         store.set_problem(
                             login.character_id, "EVE refused the login: log in again."
                         )
+            self._name_locations(esi, set(self.hangars()))
         finally:
             esi.close()
             cache.close()
+        self.sync_stock()
+
+    def _name_locations(self, esi: EsiClient, locations: set[int]) -> None:
+        """Look up the names of stations and structures with assets. A failed lookup
+        is tried again after a day (the character may get docking access)."""
+        names = self.location_store()
+        known = names.names()
+        day_ago = time.time() - 86400
+        readers = [
+            self.sessions.login(c.character_id)
+            for c in self.character_store().list()
+            if STRUCTURE_SCOPE in c.scopes and not c.problem
+        ]
+        for location_id in sorted(locations):
+            name, at = known.get(location_id, ("", 0.0))
+            if name or at > day_ago:
+                continue
+            found = None
+            for login in [None, *readers]:
+                try:
+                    found = character_data.location_name(esi, location_id, login)
+                except (LoginRefused, EsiError):
+                    found = None
+                if found:
+                    break
+            names.set_name(location_id, found or "")
+
+    def hangars(self) -> dict[int, Counter[int]]:
+        """Station or structure -> type -> units, over every character's and
+        corporation's latest asset read. Blueprints are left out, as in pasted stock."""
+        snapshots = self.snapshot_store()
+        lists = [
+            snapshots.load(s.kind, s.owner_id, s.dataset)
+            for s in snapshots.list()
+            if s.dataset == "assets" and s.fetched_at is not None
+        ]
+        hangars = hangar_stock(a for a in lists if a)
+        static = self.static
+        if static is not None:
+            for units in hangars.values():
+                for type_id in list(units):
+                    info = static.types.get(type_id)
+                    if info is None or info.item.category_id == BLUEPRINT_CATEGORY:
+                        del units[type_id]
+        return {loc: units for loc, units in hangars.items() if units}
+
+    def sync_stock(self) -> None:
+        """Replace each assigned build site's stock with its hangars' contents."""
+        sites = self.location_store().sites()
+        if not sites:
+            return
+        hangars = self.hangars()
+        by_site: dict[str, Counter[int]] = {site: Counter() for site in sites.values()}
+        for location_id, site in sites.items():
+            by_site[site].update(hangars.get(location_id, Counter()))
+        stock = self._stock_store()
+        for site, units in by_site.items():
+            stock.save(site, dict(units))
+
+    def set_stock_locations(self, sites: dict[int, str]) -> None:
+        """Assign hangars to build sites, then refresh those sites' stock. A site no
+        hangar feeds any more loses the stock that came from EVE."""
+        locations = self.location_store()
+        before = set(locations.sites().values())
+        locations.set_sites(sites)
+        stock = self._stock_store()
+        for site in before - {s for s in sites.values() if s}:
+            stock.delete(site)
+        self.sync_stock()
 
     @staticmethod
     def _read(

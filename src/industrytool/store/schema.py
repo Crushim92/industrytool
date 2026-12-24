@@ -101,4 +101,13 @@ APP_MIGRATIONS = (
             PRIMARY KEY (kind, owner_id, dataset)) WITHOUT ROWID;
         """,
     ),
+    Migration(
+        10,
+        """
+        CREATE TABLE location_names (
+            location_id INTEGER PRIMARY KEY, name TEXT NOT NULL, fetched_at REAL NOT NULL);
+        CREATE TABLE stock_locations (
+            location_id INTEGER PRIMARY KEY, site TEXT NOT NULL);
+        """,
+    ),
 )

@@ -1118,6 +1118,17 @@ def test_character_login(tmp_path: Path) -> None:
     assert "industry jobs Test O&#39;Pilot" in corp
     assert "assets nobody: needs Director" in corp
 
+    # Hangars: named from EVE, and one of them made a build site's stock.
+    hangars = text(client.get("/stock").text)
+    assert "Jita IV - Moon 4 1 400" in hangars
+    assert "KQK - Sotiyo 1 7" in hangars
+    site = state.stock_sites()[0]
+    client.post("/stock/locations", data={"site_60003760": site, "site_1035466617946": ""})
+    assert state.stock()[site] == {34: 400}
+    assert f"{site} from EVE" in text(client.get("/stock").text)
+    client.post("/stock/locations", data={"site_60003760": ""})
+    assert site not in state.stock()
+
     # A revoked login is marked, not dropped.
     fake.refuse_refresh = True
     state.sessions.forget(fake.character_id)

@@ -10,8 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from industrytool.esi.client import EsiClient, Login
+from industrytool.esi.client import EsiClient, EsiError, Login
+from industrytool.stock.assets import STATIONS
 
+STRUCTURE_SCOPE = "esi-universe.read_structures.v1"
 # A corporation has seven wallet divisions, numbered 1 to 7.
 WALLET_DIVISIONS = range(1, 8)
 
@@ -85,3 +87,18 @@ def count(data: Any) -> int:
     if isinstance(data, dict):
         return len(data.get("skills", []))
     return len(data) if isinstance(data, list) else 0
+
+
+def location_name(esi: EsiClient, location_id: int, login: Login | None) -> str | None:
+    """A station's name (public), or a structure's (needs a login with STRUCTURE_SCOPE
+    and docking access there). None if EVE won't say."""
+    if location_id in STATIONS:
+        return str(esi.get(f"/universe/stations/{location_id}/").data["name"])
+    if login is None:
+        return None
+    try:
+        return str(esi.get(f"/universe/structures/{location_id}/", login=login).data["name"])
+    except EsiError as e:
+        if e.status_code in (401, 403, 404):
+            return None
+        raise

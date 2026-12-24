@@ -442,6 +442,20 @@ look profitable. Rows show "loading" until their history arrives.
          keeps the last good copy. Corporation jobs include every member's: filter by
          installer_id to the user's characters when using them.
 
+    6. **Using character data** (planned 2026-12-24; the user sells through a mix of
+       personal and corporation orders):
+       - 6a, hangars become stock: built 2026-12-24 (stock/assets.py, the Stock page's
+         "Hangars in EVE"). Assets roll up to the station or structure they sit in
+         (packaged and stacked only); each hangar can feed one build site, whose
+         stockpile is then replaced on every read. Station names are public; structure
+         names need esi-universe.read_structures.v1, added to the login scopes.
+       - 6b, unsold tracking: own and corporation sell orders (corporation orders
+         filtered to the user's characters by issued_by; corporation sales counted for
+         the standing plan's items only), sold in 7 days, undercut, and weeks of unsold
+         stock as a health signal (watch over 2, rotate over 4).
+       - 6c, Week done: made against planned, jobs finished per slot kind, leftovers;
+         running jobs' output counts as stock on its way.
+
 Each phase ends with `make check` passing, then a commit once the user approves it.
 
 ## Reference cases (golden tests)

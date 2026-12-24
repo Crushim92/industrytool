@@ -140,7 +140,7 @@ def test_reading_datasets() -> None:
     corp = {d.name: d for d in CORPORATION_DATASETS}
     try:
         assets = read(esi, login, mine["assets"], fake.character_id)
-        assert [a["item_id"] for a in assets] == [0, 1, 2, 3, 4]  # three pages
+        assert [a["item_id"] for a in assets] == [0, 1, 2, 3, 9]  # three pages
         assert count(read(esi, login, mine["skills"], fake.character_id)) == 2
         read(esi, login, mine["jobs"], fake.character_id)
         assert fake_esi.requests[-1].url.params["include_completed"] == "true"

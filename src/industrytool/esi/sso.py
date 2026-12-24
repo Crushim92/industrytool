@@ -42,6 +42,8 @@ CHARACTER_SCOPES = (
     "esi-characters.read_blueprints.v1",
     "esi-wallet.read_character_wallet.v1",
     "esi-characters.read_corporation_roles.v1",
+    # Names of player structures where the character's assets are.
+    "esi-universe.read_structures.v1",
 )
 # Each also needs a role in the corporation: see CORPORATION_ROLES.
 CORPORATION_SCOPES = (

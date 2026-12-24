@@ -22,7 +22,8 @@
     <tr><th>Site</th><th class="num">Items</th><th class="num">Value</th><th></th></tr>
     {% for name, count, value, stored in summary %}
       <tr>
-        <td>{% if name == selected %}<strong>{{ name }}</strong>{% else %}<a href="/stock?site={{ name | urlencode }}">{{ name }}</a>{% endif %}</td>
+        <td>{% if name == selected %}<strong>{{ name }}</strong>{% else %}<a href="/stock?site={{ name | urlencode }}">{{ name }}</a>{% endif %}
+          {% if name in from_eve %}<span class="muted">from EVE</span>{% endif %}</td>
         <td class="num">{{ count }}</td>
         <td class="num">{{ value | isk(0) }}</td>
         <td>{% if stored %}
@@ -35,6 +36,31 @@
     {% endfor %}
   </table>
 </section>
+
+{% if hangars %}
+<section class="panel">
+  <h2>Hangars in EVE</h2>
+  <p class="muted">What your characters (and corporations, where a login can read them) hold at
+    each station and structure, from the last read on the <a href="/characters">Characters</a> page.
+    Packaged and stacked items only: not assembled ships, fitted modules or blueprints.
+    Choose a build site to make a hangar its stock: the site's stockpile is then replaced with
+    what's there on every read, so don't paste into it.</p>
+  <form method="post" action="/stock/locations">
+    <table class="compact">
+      <tr><th>Location</th><th class="num">Items</th><th class="num">Units</th><th class="num">Value</th><th>Stock for</th></tr>
+      {% for name, location_id, kinds, units, value, site in hangars %}
+        <tr><td>{{ name }}</td><td class="num">{{ kinds }}</td><td class="num">{{ '{:,}'.format(units) }}</td>
+          <td class="num">{{ value | isk(0) }}</td>
+          <td><select name="site_{{ location_id }}">
+            <option value="">none</option>
+            {% for s, _, _, _ in summary %}<option {{ 'selected' if s == site }}>{{ s }}</option>{% endfor %}
+          </select></td></tr>
+      {% endfor %}
+    </table>
+    <div class="actions"><button>Save</button></div>
+  </form>
+</section>
+{% endif %}
 
 {% if selected %}
 <section class="panel">
