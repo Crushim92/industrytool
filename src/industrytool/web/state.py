@@ -891,11 +891,13 @@ class AppState:
     def projects(self) -> ProjectStore:
         return ProjectStore(connect(self.db_path))
 
-    def plan(self, project: Project) -> PlannedProject | None:
+    def plan(self, project: Project, use_stock: bool = True) -> PlannedProject | None:
         """Plan a project; every non-invented blueprint counts as owned.
 
         Inputs whose sell orders are too thin to buy the whole quantity near the
         cheapest price are built instead, when that makes the plan cheaper.
+        ``use_stock`` False plans as if the hangars were empty: a cycle once the
+        operation runs, when this cycle's stock is used up.
         """
         first = self.catalog(
             assume_owned=True,
@@ -906,7 +908,7 @@ class AppState:
             return None
         stock = self.stock()
         sites = self.stock_sites() if project.sites is None else project.sites
-        chosen = {s: stock.get(s, {}) for s in sites}
+        chosen = {s: stock.get(s, {}) if use_stock else {} for s in sites}
 
         def plan_with(extra: frozenset[int]) -> PlannedProject:
             catalog = first

@@ -32,6 +32,9 @@ class RoutineLine:
     jobs: int
     runs_per_job: tuple[int, ...]  # manufacturing and reactions; () for science
     longest: Decimal  # seconds, the longest of these jobs
+    # Which cycle's batch the jobs belong to: 0 the batch released this cycle, 1 the
+    # one before. A batch longer than a cycle finishes in the cycles after its own.
+    age: int = 0
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class RoutineJob:
     runs: int | None  # None if the plan doesn't say
     start: Decimal  # seconds from the start of the cycle
     seconds: Decimal
+    age: int = 0  # cycles since its batch was released (see RoutineLine)
 
 
 @dataclass(frozen=True)
@@ -110,7 +114,10 @@ def _week(
     runs = _runs(plan, science_job)
     start = cycle * (steady.batches - 2)
     end = start + cycle
-    grouped: dict[tuple[int, SlotKind, str], list[tuple[int | None, Decimal]]] = defaultdict(list)
+    measured = steady.batches - 2  # the batch released at ``start``
+    grouped: dict[tuple[int, SlotKind, str, int], list[tuple[int | None, Decimal]]] = defaultdict(
+        list
+    )
     started: dict[int, list[RoutineJob]] = defaultdict(list)
     for placed in steady.schedule.placed:
         job = placed.job
@@ -121,7 +128,8 @@ def _week(
         _, activity, type_id, n = job.key.split(":")
         per_job = runs.get((activity, int(type_id)))
         job_runs = per_job[int(n)] if per_job is not None and int(n) < len(per_job) else None
-        grouped[(day, job.kind, job.label)].append((job_runs, job.seconds))
+        age = measured - job.batch
+        grouped[(day, job.kind, job.label, age)].append((job_runs, job.seconds))
         started[day].append(
             RoutineJob(
                 key=f"{activity}:{type_id}:{n}",
@@ -132,18 +140,20 @@ def _week(
                 runs=job_runs,
                 start=placed.start - start,
                 seconds=job.seconds,
+                age=age,
             )
         )
 
     by_day: dict[int, list[RoutineLine]] = defaultdict(list)
-    for (day, kind, label), jobs in grouped.items():
+    for (day, kind, label, age), jobs in grouped.items():
         each = tuple(sorted((r for r, _ in jobs if r is not None), reverse=True))
         longest = max(seconds for _, seconds in jobs)
-        by_day[day].append(RoutineLine(kind, label, len(jobs), each, longest))
+        by_day[day].append(RoutineLine(kind, label, len(jobs), each, longest, age))
     days = tuple(
         RoutineDay(
             day,
-            tuple(sorted(lines, key=lambda line: (_ORDER[line.kind], line.label))),
+            # Older batches first: they finish what earlier cycles started.
+            tuple(sorted(lines, key=lambda line: (_ORDER[line.kind], -line.age, line.label))),
             tuple(sorted(started[day], key=lambda j: (j.start, _ORDER[j.kind], j.key))),
         )
         for day, lines in sorted(by_day.items())

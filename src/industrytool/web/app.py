@@ -1056,7 +1056,8 @@ def create_app(
         planned, plan_routine, error = None, None, ""
         if current is not None and current.items:
             try:
-                planned = state.plan(current)
+                # A running cycle: its stock is used up, so everything is built.
+                planned = state.plan(current, use_stock=False)
                 if planned is None:
                     error = "Load static data and prices first (see Data)."
                 else:

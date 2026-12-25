@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Daily jobs · The Black Book{% endblock %}
+{% macro batch(age) -%}
+  {%- if age == 0 -%}this cycle's{%- elif age == 1 -%}<span class="muted">last cycle's</span>{%- else -%}<span class="muted">{{ age }} cycles back</span>{%- endif -%}
+{%- endmacro %}
 {% macro runs(each) -%}
   {%- if each -%}
     {%- set first = each[0] -%}
@@ -32,7 +35,9 @@
       cycles from scratch start only part of this. One batch takes about {{ routine.batch_days | round(1) }} days
       from its first job to its last.
       Logins: reactions every {{ s.reaction_login_days }} days, copy &amp; invent every {{ s.science_login_days }},
-      manufacturing every {{ s.manufacturing_login_days }} (0 = whenever a slot frees).</p>
+      manufacturing every {{ s.manufacturing_login_days }} (0 = whenever a slot frees).
+      Counted as if your hangars were empty, as in a running operation every cycle builds all it needs;
+      this cycle's buy list, which uses your stock, is on the Projects page.</p>
     {% if not routine.settled %}
       <div class="notice error">The slots don't keep up with this plan, so the routine never settles:
         each week starts later than the one before. See the Schedule section on the
@@ -116,11 +121,11 @@
   <section class="panel">
     <h2>{{ cj.character.name }}</h2>
     <table class="compact">
-      <tr><th>Day</th><th>Slot</th><th>Job</th><th class="num">Jobs</th><th class="num">Runs per job</th>
+      <tr><th>Day</th><th>Slot</th><th title="Which cycle's batch the jobs belong to. One batch takes longer than a cycle, so each cycle also finishes the batches started before it.">Batch</th><th>Job</th><th class="num">Jobs</th><th class="num">Runs per job</th>
         <th>Facility</th><th>Blueprint</th><th class="num" title="This character's invention chance (the plan's)">Chance</th></tr>
       {% for day in cj.days %}{% for line in day.lines %}
         <tr><td>{{ day.day if loop.first }}</td><td>{{ slot_label[line.kind.value] }}</td>
-          <td>{{ line.label }}</td><td class="num">{{ line.jobs }}</td>
+          <td>{{ batch(line.age) }}</td><td>{{ line.label }}</td><td class="num">{{ line.jobs }}</td>
           <td class="num">{{ runs(line.runs_per_job) }}</td>
           <td>{{ line.site }}</td><td>{{ line.detail }}</td>
           <td class="num {{ 'warn' if line.chance is not none and line.chance < line.planned_chance }}">
@@ -135,10 +140,10 @@
   <section class="panel">
     <h2>Day {{ day.day }}</h2>
     <table class="compact">
-      <tr><th>Slot</th><th>Job</th><th class="num">Jobs</th><th class="num">Runs per job</th><th class="num" title="The longest of these jobs">Takes</th></tr>
+      <tr><th>Slot</th><th title="Which cycle's batch the jobs belong to. One batch takes longer than a cycle, so each cycle also finishes the batches started before it.">Batch</th><th>Job</th><th class="num">Jobs</th><th class="num">Runs per job</th><th class="num" title="The longest of these jobs">Takes</th></tr>
       {% for line in day.lines %}
         <tr><td>{{ slot_label[line.kind.value] }}</td>
-          <td>{{ line.label }}</td>
+          <td>{{ batch(line.age) }}</td><td>{{ line.label }}</td>
           <td class="num">{{ line.jobs }}</td>
           <td class="num">{{ runs(line.runs_per_job) }}</td>
           {% set hours = line.longest / 3600 %}

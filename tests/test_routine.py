@@ -26,18 +26,20 @@ CHAIN = plan(
 def test_each_day_lists_what_to_start() -> None:
     week = routine(CHAIN, SLOTS, WEEK, LOGINS)
     assert week.settled and week.cycle_days == 7
-    by_day = {d.day: [(line.kind, line.label, line.jobs) for line in d.lines] for d in week.days}
-    # The weekly login: reactions first, then this batch's copy and the invention for
-    # last week's (invention waits for the next science login after its copy).
+    by_day = {
+        d.day: [(line.kind, line.label, line.jobs, line.age) for line in d.lines] for d in week.days
+    }
+    # The weekly login: reactions first, then the invention for last week's batch
+    # (it waits for the next science login after its copy), then this batch's copy.
     assert by_day[1] == [
-        (R, "Item 10", 2),
-        (S, "Copy blueprint for Item 30 (3 runs)", 1),
-        (S, "Invent Item 30 (3 runs)", 1),
+        (R, "Item 10", 2, 0),
+        (S, "Invent Item 30 (3 runs)", 1, 1),
+        (S, "Copy blueprint for Item 30 (3 runs)", 1, 0),
     ]
     # Last week's item, once its invention is done; this week's component once the
     # reactions are (2 days).
-    assert by_day[2] == [(M, "Item 30", 1)]
-    assert by_day[3] == [(M, "Item 20", 1)]
+    assert by_day[2] == [(M, "Item 30", 1, 1)]
+    assert by_day[3] == [(M, "Item 20", 1, 0)]
     assert set(by_day) == {1, 2, 3}
     assert (week.jobs(R), week.jobs(S), week.jobs(M)) == (2, 2, 2)
     # Reactions and copy on day 1, invention a week later, the item the day after.

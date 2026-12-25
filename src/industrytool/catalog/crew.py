@@ -92,6 +92,7 @@ def _job(
         detail=detail,
         required=required,
         chance=chance,
+        age=job.age,
     )
 
 

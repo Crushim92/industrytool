@@ -99,6 +99,7 @@ class JobToAssign:
     detail: str = ""  # the blueprint, copy or decryptor to use
     required: tuple[SkillRequirement, ...] | None = None  # None: not known, anyone can
     chance: ChanceSkills | None = None  # invention jobs
+    age: int = 0  # cycles since its batch was released (engine.routine.RoutineLine)
 
 
 class Reason(StrEnum):
@@ -131,6 +132,7 @@ class Line:
     runs_per_job: tuple[int, ...]
     chance: Decimal | None = None  # invention: the lowest chance among these jobs
     planned_chance: Decimal | None = None
+    age: int = 0  # cycles since its batch was released
 
 
 @dataclass(frozen=True)
@@ -270,12 +272,12 @@ def _stretches(start: Decimal, seconds: Decimal, cycle: Decimal) -> list[tuple[D
 
 def _days(given: Iterable[Given]) -> tuple[Day, ...]:
     """Jobs grouped by day, then by what, where and how they are installed."""
-    groups: dict[int, dict[tuple[SlotKind, str, str, str], list[Given]]] = defaultdict(
+    groups: dict[int, dict[tuple[SlotKind, int, str, str, str], list[Given]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for g in given:
         j = g.job
-        groups[j.day][(j.kind, j.label, j.site, j.detail)].append(g)
+        groups[j.day][(j.kind, -j.age, j.label, j.site, j.detail)].append(g)
     return tuple(
         Day(
             day,
@@ -290,8 +292,8 @@ def _days(given: Iterable[Given]) -> tuple[Day, ...]:
     )
 
 
-def _line(key: tuple[SlotKind, str, str, str], alike: Sequence[Given]) -> Line:
-    kind, label, site, detail = key
+def _line(key: tuple[SlotKind, int, str, str, str], alike: Sequence[Given]) -> Line:
+    kind, minus_age, label, site, detail = key
     chances = [g.chance for g in alike if g.chance is not None]
     planned = alike[0].job.chance
     return Line(
@@ -303,4 +305,5 @@ def _line(key: tuple[SlotKind, str, str, str], alike: Sequence[Given]) -> Line:
         runs_per_job=tuple(sorted((g.job.runs for g in alike if g.job.runs), reverse=True)),
         chance=min(chances) if chances else None,
         planned_chance=planned.planned_chance if planned else None,
+        age=-minus_age,
     )

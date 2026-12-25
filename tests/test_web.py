@@ -1007,6 +1007,8 @@ def test_routine_page_for_the_standing_plan(tmp_path: Path) -> None:
     assert "Daily jobs" in page and "Day 1" in page
     assert "multibuy text and hauls are on the Projects page" in page
     assert "Damage Control II" in page and "Rifter" in page
+    assert "Batch" in page and "this cycle's" in page  # whose batch each job is
+    assert "as if your hangars were empty" in page
     # Any project can be shown, and the picker names them.
     standing = state.settings.weekly.standing_project
     html = client.get(f"/routine?project={standing}").text
