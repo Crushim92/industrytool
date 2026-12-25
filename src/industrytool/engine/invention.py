@@ -71,6 +71,8 @@ class InventionResult:
     invention_facility: str = ""
     copy_facility: str = ""  # empty for relics
     copy_seconds: Decimal = Decimal(0)  # the copy job's part of seconds_per_attempt
+    # What each attempt starts from: the T1 blueprint to copy, or the relic (T3).
+    source: str = ""
 
     @property
     def cost_per_attempt(self) -> Decimal:
@@ -209,4 +211,5 @@ def invent(
         invention_facility=invention_facility.name,
         copy_facility="" if inputs.is_relic else copy_facility.name,
         copy_seconds=copy_seconds,
+        source=inputs.source_item.name,
     )

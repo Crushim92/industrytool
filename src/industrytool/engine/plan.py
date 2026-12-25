@@ -114,6 +114,7 @@ class InventionStep:
     seconds: Decimal  # all attempts, one after another
     unused_runs: int = 0  # runs left on the copies after this plan's jobs
     copy_seconds: Decimal = Decimal(0)  # the copy job's part of each attempt (T2)
+    source: str = ""  # the T1 blueprint copied for each attempt, or the relic (T3)
 
 
 @dataclass(frozen=True)
@@ -451,6 +452,7 @@ class _Planner:
                 seconds=result.seconds_per_attempt * attempts,
                 unused_runs=unused,
                 copy_seconds=result.copy_seconds,
+                source=result.source,
             )
         )
 

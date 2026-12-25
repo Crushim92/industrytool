@@ -73,7 +73,7 @@ def plan_jobs(plan: ProductionPlan, science_job: Decimal | None = None) -> tuple
                 f"copy:{type_id}:{n}",
                 SlotKind.SCIENCE,
                 inv.copy_seconds * runs,
-                label=f"Copy for {inv.item.name} ({runs} runs)",
+                label=f"Copy {inv.source or 'blueprint'} for {inv.item.name} ({runs} runs)",
             )
             for n, runs in enumerate(copy_runs)
         ]
@@ -85,7 +85,9 @@ def plan_jobs(plan: ProductionPlan, science_job: Decimal | None = None) -> tuple
                 SlotKind.SCIENCE,
                 invent_seconds * runs,
                 after,
-                label=f"Invent {inv.item.name}" + (f" ({runs} runs)" if runs > 1 else ""),
+                label=f"Invent {inv.item.name}"
+                + (f" from {inv.source}" if inv.source else "")
+                + (f" ({runs} runs)" if runs > 1 else ""),
             )
             for n, runs in enumerate(invent_runs)
         ]

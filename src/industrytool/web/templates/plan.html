@@ -159,10 +159,10 @@
 <section class="panel">
   <h2>Invention</h2>
   <table class="compact">
-    <tr><th>Copies of</th><th>Facility</th><th class="num">Copies</th><th class="num">Runs each</th><th class="num">Unused runs</th><th class="num">Chance</th>
+    <tr><th>Copies of</th><th title="Copy this blueprint (or use this relic) for each attempt">From</th><th>Facility</th><th class="num">Copies</th><th class="num">Runs each</th><th class="num">Unused runs</th><th class="num">Chance</th>
       <th class="num">Expected attempts</th><th class="num">Planned attempts</th><th>Decryptor</th><th class="num">ME/TE</th><th class="num">Fees</th><th class="num">Time</th></tr>
     {% for i in p.inventions %}
-      <tr><td>{{ i.item.name }}</td><td>{{ i.site }}</td><td class="num">{{ i.copies }}</td><td class="num">{{ i.runs_per_copy }}</td>
+      <tr><td>{{ i.item.name }}</td><td>{{ i.source }}</td><td>{{ i.site }}</td><td class="num">{{ i.copies }}</td><td class="num">{{ i.runs_per_copy }}</td>
         <td class="num">{{ i.unused_runs or '' }}</td>
         <td class="num">{{ i.chance | pct }}</td><td class="num">{{ '%.1f' % i.expected_attempts }}</td><td class="num"><strong>{{ i.attempts }}</strong></td>
         <td>{{ i.decryptor }}</td><td class="num">{{ i.me }}/{{ i.te }}</td><td class="num">{{ i.job_cost | isk(0) }}</td><td class="num">{{ i.seconds | duration }}</td></tr>

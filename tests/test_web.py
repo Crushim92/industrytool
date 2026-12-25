@@ -67,6 +67,7 @@ def test_stock_project_and_plan(tmp_path: Path) -> None:
     assert "Project 1" in page
     assert "Damage Control II" in page
     assert "Invention" in page and "Build order" in page and "To buy" in page
+    assert "Damage Control I Blueprint" in page  # what to copy for the invention
     assert "Stock used" in page  # the pasted Damage Control I
     assert "Maximize profit" in page
     assert "Everything, one list" in page
@@ -1050,7 +1051,9 @@ def test_routine_page_by_character(tmp_path: Path) -> None:
     builder = page[page.index("Builder Day Slot") : page.index("Inventor Day Slot")]
     assert "Invent Damage Control II" in inventor and "Invent" not in builder
     assert "No decryptor" in inventor and "%" in inventor
-    assert "Copy for Damage Control II" in builder  # copies need no science skill
+    assert (
+        "Copy Damage Control I Blueprint for Damage Control II" in builder
+    )  # copies need no science skill
     assert "Damage Control I Blueprint" in builder  # the copy's source
     assert "invented copy, 10 runs" in page  # which copy a T2 build uses
     assert "Doesn't fit" not in page

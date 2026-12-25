@@ -31,7 +31,7 @@ def test_each_day_lists_what_to_start() -> None:
     # last week's (invention waits for the next science login after its copy).
     assert by_day[1] == [
         (R, "Item 10", 2),
-        (S, "Copy for Item 30 (3 runs)", 1),
+        (S, "Copy blueprint for Item 30 (3 runs)", 1),
         (S, "Invent Item 30 (3 runs)", 1),
     ]
     # Last week's item, once its invention is done; this week's component once the
