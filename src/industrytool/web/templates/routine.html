@@ -1,20 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Routine · The Black Book{% endblock %}
+{% block title %}Daily jobs · The Black Book{% endblock %}
 {% block body %}
 <section class="panel">
-  <h2>Weekly routine{% if project %}: <a href="/plan?project={{ project.project_id }}">{{ project.name }}</a>{% endif %}</h2>
+  <h2>Daily jobs{% if project %}: <a href="/plan?project={{ project.project_id }}">{{ project.name }}</a>{% endif %}</h2>
   <form method="get" action="/routine" class="inline">
     <label>Project
       <select name="project" onchange="this.form.submit()">
         {% if not project %}<option value="">Choose…</option>{% endif %}
         {% for pid, pname, count in projects %}
-          <option value="{{ pid }}" {{ 'selected' if project and pid == project.project_id }}>{{ pname }}{{ ' (standing plan)' if pid == settings.weekly.standing_project }}</option>
+          <option value="{{ pid }}" {{ 'selected' if project and pid == project.project_id }}>{{ pname }}{{ ' (your weekly plan)' if pid == settings.weekly.standing_project }}</option>
         {% endfor %}
       </select>
     </label>
   </form>
   {% if not project %}
-    <p class="muted">No standing weekly plan yet. Make one on the <a href="/weekly">Weekly</a> page, or choose a project.</p>
+    <p class="muted">No weekly plan yet. Make one on the <a href="/weekly">Weekly plan</a> page, or choose a project.</p>
   {% elif error %}
     <div class="notice error">{{ error }}</div>
   {% elif routine %}
@@ -24,21 +24,21 @@
       older batches finish. The first {{ (routine.batch_days / routine.cycle_days) | round(0, 'ceil') | int }}
       cycles from scratch start only part of this. One batch takes about {{ routine.batch_days | round(1) }} days
       from its first job to its last.
-      Logins: reactions every {{ s.reaction_login_days }} days, science every {{ s.science_login_days }},
+      Logins: reactions every {{ s.reaction_login_days }} days, copy &amp; invent every {{ s.science_login_days }},
       manufacturing every {{ s.manufacturing_login_days }} (0 = whenever a slot frees).</p>
     {% if not routine.settled %}
       <div class="notice error">The slots don't keep up with this plan, so the routine never settles:
         each week starts later than the one before. See the Schedule section on the
-        <a href="/plan?project={{ project.project_id }}">Plan page</a>.</div>
+        <a href="/plan?project={{ project.project_id }}">Projects page</a>.</div>
     {% endif %}
     <table class="compact">
-      <tr><th></th><th class="num">Reaction jobs</th><th class="num">Science jobs</th><th class="num">Manufacturing jobs</th></tr>
-      <tr><td>Each cycle</td>
-        <td class="num">{{ routine.jobs(kinds.REACTION) }}</td>
-        <td class="num">{{ routine.jobs(kinds.SCIENCE) }}</td>
-        <td class="num">{{ routine.jobs(kinds.MANUFACTURING) }}</td></tr>
-      <tr><td>Slots</td><td class="num">{{ s.reaction }}</td><td class="num">{{ s.science }}</td><td class="num">{{ s.manufacturing }}</td></tr>
+      {% set order = [kinds.MANUFACTURING, kinds.REACTION, kinds.SCIENCE] %}
+      <tr><th>Jobs</th>{% for k in order %}<th class="num">{{ slot_label[k.value] }}</th>{% endfor %}</tr>
+      <tr><td>Each {{ s.cycle_days | cycle }}</td>{% for k in order %}<td class="num">{{ routine.jobs(k) }}</td>{% endfor %}</tr>
+      <tr><td>Slots</td>{% for k in order %}<td class="num">{{ s[k.value] }}</td>{% endfor %}</tr>
     </table>
+    <p class="muted">The buy list, multibuy text and hauls are on the
+      <a href="/plan?project={{ project.project_id }}">Projects page</a>.</p>
   {% endif %}
 </section>
 
@@ -49,7 +49,7 @@
     <table class="compact">
       <tr><th>Slot</th><th>Job</th><th class="num">Jobs</th><th class="num">Runs per job</th><th class="num" title="The longest of these jobs">Takes</th></tr>
       {% for line in day.lines %}
-        <tr><td>{{ {'reaction': 'Reaction', 'science': 'Science', 'manufacturing': 'Manufacturing'}[line.kind.value] }}</td>
+        <tr><td>{{ slot_label[line.kind.value] }}</td>
           <td>{{ line.label }}</td>
           <td class="num">{{ line.jobs }}</td>
           <td class="num">
@@ -65,19 +65,5 @@
     </table>
   </section>
   {% endfor %}
-
-  <section class="panel">
-    <h2>Each cycle: buy and sell</h2>
-    <p class="muted">Buy one batch's materials each cycle; the full list, multibuy text and hauls are on the
-      <a href="/plan?project={{ project.project_id }}">Plan page</a>.
-      About {{ planned.cash_cost | isk(0) }} ISK a cycle{% if planned.shipping_in %}, plus {{ planned.shipping_in | isk(0) }} hauling in{% endif %}.</p>
-    <table class="compact">
-      <tr><th>Sell</th><th class="num">Units</th><th class="num">Price</th><th class="num">Revenue</th></tr>
-      {% for sale in planned.sales %}
-        <tr><td>{{ sale.item.name }}</td><td class="num">{{ '{:,}'.format(sale.units) }}</td>
-          <td class="num">{{ sale.unit_sell_price | isk(0) }}</td><td class="num">{{ sale.revenue | isk(0) }}</td></tr>
-      {% endfor %}
-    </table>
-  </section>
 {% endif %}
 {% endblock %}

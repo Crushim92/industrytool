@@ -139,6 +139,19 @@ def duration(seconds: Decimal | int | None) -> str:
     return (f"{days}d " if days else "") + f"{hours:02}:{minutes:02}:{secs:02}"
 
 
+# What each kind of job slot is called on the pages.
+SLOT_LABELS = {
+    SlotKind.MANUFACTURING.value: "Manufacturing",
+    SlotKind.REACTION.value: "Reactions",
+    SlotKind.SCIENCE.value: "Copy & invent",
+}
+
+
+def cycle(days: Decimal | int) -> str:
+    """The plan's cycle in words: "week" for 7 days, else "14-day cycle"."""
+    return "week" if days == 7 else f"{days:g}-day cycle"
+
+
 def staleness(timestamp: float | None) -> str:
     """CSS class for the prices' age: fresh, stale (1 h+) or old (6 h+)."""
     if timestamp is None:
@@ -294,7 +307,10 @@ def create_app(
     templates.env.globals["run_choices"] = RUN_CHOICES
     templates.env.globals["max_runs"] = MAX_RUNS
     templates.env.globals["max_units"] = MAX_UNITS
-    templates.env.filters.update(isk=isk, pct=pct, duration=duration, age=age, staleness=staleness)
+    templates.env.globals["slot_label"] = SLOT_LABELS
+    templates.env.filters.update(
+        isk=isk, pct=pct, duration=duration, age=age, staleness=staleness, cycle=cycle
+    )
 
     def render(request: Request, name: str, **context: Any) -> HTMLResponse:
         with state.lock:

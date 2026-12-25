@@ -10,14 +10,15 @@ Then it plans builds from your stockpiles.
   profit, ROI and ISK/hour. Expand a row to see its build tree, with build-or-buy at every step.
 - **Covers:** T1, T2 (invention with decryptors), T3 (reverse engineering), capitals and
   components, and every reaction from moon goo to composites.
-- **Plan:** pick items and units. It pools shared components, uses stock first, and lists the
-  build order, invention attempts, a buy list (Multibuy format) and a haul list per build site.
-- **Stock:** paste a hangar per build site, or take it from your characters' hangars in EVE.
-- **Weekly:** suggests a standing weekly operation that fits your ISK and job slots, and shows
-  how each item's market (and your own sales) is doing, so items can be rotated out.
-- **Routine:** what to start on each day of the week once the operation is running.
-- **Week:** jobs finished and running, output against the plan, what to list and reprice, and
-  what's left over. **Week done** starts the next week.
+- **This week:** jobs finished and running, output against your weekly plan, what to list and
+  reprice, and what's left over. **Week done** starts the next week.
+- **Weekly plan:** suggests a weekly operation that fits your ISK and job slots, and shows how
+  each item's market (and your own sales) is doing, so items can be rotated out.
+- **Daily jobs:** what to start on each day of the week once the operation is running.
+- **Product lines:** groups of items that share components and reactions.
+- **Projects:** pick items and units. It pools shared components, uses stock first, and lists the
+  build order, invention attempts, a buy list (Multibuy format) and a haul list per facility.
+- **Stock:** paste a hangar per facility, or take it from your characters' hangars in EVE.
 - **Characters:** optional EVE login, read only, for jobs, orders, assets, skills, blueprints and
   wallet transactions, of the characters and their corporations.
 
@@ -88,7 +89,7 @@ reads; it can't change anything in the game.
 2. Copy the app's **Client ID** into `config/config.yaml` under `sso: client_id:` and restart.
    The app logs in with PKCE, so it never needs the client secret: don't put it anywhere.
 3. On the **Characters** page, click **Add character** once per character.
-4. On the **Stock** page, choose which hangars are each build site's stock. On the **Settings**
+4. On the **Stock** page, choose which hangars count as each facility's stock. On the **Settings**
    page, tick "from my characters" for skills, slots and blueprints if you want those too.
 
 Corporation data needs an in-game role as well: Accountant or Trader for market orders,

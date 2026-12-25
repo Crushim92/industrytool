@@ -96,7 +96,7 @@
     {{ col('fees', 'Tax + fees', 'num') }}
     {{ col('profit', 'Profit', 'num') }}
     {{ col('isk_per_hour', 'ISK/hour', 'num', 'Profit per hour of the final job only: reactions, components, copying and invention are not counted. See ISK/slot-day.') }}
-    {{ col('slot_days', 'Slot-days', 'num', 'Days of job slot time the whole chain uses: manufacturing + reactions + science (copying and expected invention). Hover a value for the split.') }}
+    {{ col('slot_days', 'Slot-days', 'num', 'Days of job slot time the whole chain uses: manufacturing + reactions + copy &amp; invent (copying and expected invention). Hover a value for the split.') }}
     {{ col('isk_per_slot_day', 'ISK/slot-day', 'num', 'Profit per day of one job slot, over the whole chain') }}
     {{ col('lead_days', 'Lead time', 'num', 'Longest chain from the first job to the finished item, with each level run side by side') }}
     {{ col('days_to_sell', 'Days to sell', 'num', 'Days to sell this quantity on sell orders at your market share (Settings) of daily sales. Blank until history is fetched.') }}
@@ -152,7 +152,7 @@
       <td class="num">{{ r.fees | isk }}</td>
       <td class="num {{ 'pos' if r.profit and r.profit > 0 else 'neg' if r.profit is not none }}">{{ r.profit | isk }}</td>
       <td class="num">{{ r.isk_per_hour | isk }}</td>
-      <td class="num"{% if r.slot_days is not none %} title="Manufacturing {{ r.manufacturing_days | isk }} · Reactions {{ r.reaction_days | isk }} · Science {{ r.science_days | isk }}"{% endif %}>{{ r.slot_days | isk }}</td>
+      <td class="num"{% if r.slot_days is not none %} title="Manufacturing {{ r.manufacturing_days | isk }} · Reactions {{ r.reaction_days | isk }} · Copy &amp; invent {{ r.science_days | isk }}"{% endif %}>{{ r.slot_days | isk }}</td>
       <td class="num">{{ r.isk_per_slot_day | isk }}</td>
       <td class="num">{{ (r.lead_days * 86400) | duration if r.lead_days is not none }}</td>
       <td class="num">{{ r.days_to_sell | isk }}</td>

@@ -20,15 +20,12 @@
     <form method="post" action="/sso/login" class="inline">
       <button>Add character</button>
     </form>
-    <p class="muted">Opens EVE's login page. Log in once for each character. The app asks only to
-      read: orders, industry jobs, assets, skills, blueprints, wallet, and the same for the
-      character's corporation where the character's roles allow it. Logins are kept in this
-      computer's database and used only to call EVE's servers.</p>
+    <p class="muted">Log in once per character. Read-only; logins stay on this computer.</p>
   {% endif %}
 
   {% if characters %}
     <table class="compact">
-      <tr><th>Character</th><th>Corporation</th><th>Roles</th><th>Logged in</th><th>Checked</th><th>Status</th><th></th></tr>
+      <tr><th>Character</th><th>Corporation</th><th>Roles</th><th>Last login</th><th>Last read</th><th>Status</th><th></th></tr>
       {% for c in characters %}
         <tr>
           <td>{{ c.name }} <span class="muted">{{ c.character_id }}</span></td>
@@ -51,8 +48,7 @@
     <form method="post" action="/characters/check" class="inline">
       <button class="small secondary" {{ 'disabled' if jobs.characters.running }}>Read again</button>
     </form>
-    <p class="muted">Read again checks each character's corporation and roles and reads its data. Remove forgets a
-      login here. To cut off this app everywhere, revoke it at
+    <p class="muted">To cut this app off everywhere, revoke it on
       <a href="https://community.eveonline.com/support/third-party-applications/" rel="noreferrer">EVE's third-party applications page</a>.</p>
   {% elif client_id %}
     <p class="muted">No characters yet.</p>
@@ -60,8 +56,7 @@
 
   {% if characters %}
     <h3>Data read</h3>
-    <p class="muted">Entries in the latest read of each, and how old it is. EVE refreshes these
-      every 5 minutes to an hour; reading again sooner gets the same copy.</p>
+    <p class="muted">Entries in each read and its age. EVE updates these every 5 to 60 minutes.</p>
     <table class="compact">
       <tr><th></th>{% for d in datasets.character %}<th class="num">{{ d.label }}</th>{% endfor %}</tr>
       {% for c in characters %}
@@ -81,8 +76,7 @@
   {% endif %}
 
   <h3>Corporation data</h3>
-  <p class="muted">Corporation reads also need a role in the corporation (a Director holds every
-    role). One character with the role is enough for the whole corporation.</p>
+  <p class="muted">Needs one character with the role per corporation (a Director has them all).</p>
   {% for corp in corporations %}
     <h4>{{ corp.name }}</h4>
     <table class="compact">

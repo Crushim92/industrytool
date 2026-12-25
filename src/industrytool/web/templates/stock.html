@@ -15,19 +15,18 @@
 {% endif %}
 
 <section class="panel">
-  <h2>Stockpiles</h2>
-  <p class="muted">One stockpile per build site (the facilities in Settings). A build plan uses
-    stock at the site where each item is needed first, then stock at other sites (as a haul).</p>
+  <h2>Stock at your facilities</h2>
+  <p class="muted">Plans use stock at the facility that needs it first, then haul it from the others.</p>
   <table class="compact">
-    <tr><th>Site</th><th class="num">Items</th><th class="num">Value</th><th></th></tr>
+    <tr><th>Facility</th><th class="num">Items</th><th class="num">Value</th><th></th></tr>
     {% for name, count, value, stored in summary %}
       <tr>
         <td>{% if name == selected %}<strong>{{ name }}</strong>{% else %}<a href="/stock?site={{ name | urlencode }}">{{ name }}</a>{% endif %}
-          {% if name in from_eve %}<span class="muted">from EVE</span>{% endif %}</td>
+          {% if name in from_eve %}<span class="muted">from your hangars</span>{% endif %}</td>
         <td class="num">{{ count }}</td>
         <td class="num">{{ value | isk(0) }}</td>
         <td>{% if stored %}
-          <form method="post" action="/stock/delete" class="inline" data-confirm="Delete the stockpile at {{ name }}?">
+          <form method="post" action="/stock/delete" class="inline" data-confirm="Delete the stock at {{ name }}?">
             <input type="hidden" name="site" value="{{ name }}"><button class="small secondary">Delete</button>
           </form>{% endif %}</td>
       </tr>
@@ -39,16 +38,14 @@
 
 {% if hangars %}
 <section class="panel">
-  <h2>Hangars in EVE</h2>
-  <p class="muted">What your characters (and corporations, where a login can read them) hold at
-    each station and structure, from the last read on the <a href="/characters">Characters</a> page.
-    Packaged and stacked items only: not assembled ships, fitted modules or blueprints.
-    Choose a build site to make a hangar its stock: the site's stockpile is then replaced with
-    what's there on every read, so don't paste into it.</p>
+  <h2>Your hangars in EVE</h2>
+  <p class="muted">From the last read on <a href="/characters">Characters</a>; assembled ships, fitted
+    modules and blueprints left out. Pick a facility for a hangar and its stock is replaced by the
+    hangar's contents on every read.</p>
   <form method="post" action="/stock/locations">
     <table class="compact">
       <tr><th>Location</th><th class="num">Items</th><th class="num">Units</th><th class="num">Value</th>
-        <th class="num" title="Units your running jobs there will deliver; they count as stock too">From running jobs</th><th>Stock for</th></tr>
+        <th class="num" title="Units your running jobs there will deliver; they count as stock too">From running jobs</th><th>Counts as stock at</th></tr>
       {% for name, location_id, kinds, units, value, site, coming in hangars %}
         <tr><td>{{ name }}</td><td class="num">{{ kinds }}</td><td class="num">{{ '{:,}'.format(units) }}</td>
           <td class="num">{{ value | isk(0) }}</td><td class="num">{{ '{:,}'.format(coming) if coming else '' }}</td>

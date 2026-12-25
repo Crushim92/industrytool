@@ -92,13 +92,13 @@
   <section>
     <h2>Job slots</h2>
     <p class="muted">Totals across all your characters. A character with every slot skill at V has 11 of each.
-      Used to schedule plans (Plan page).</p>
-    <label title="Each logged-in character: 1 of each, plus Mass Production and Advanced Mass Production (manufacturing), Laboratory Operation and Advanced Laboratory Operation (science), Mass Reactions and Advanced Mass Reactions. Characters not logged in aren't counted.">
+      Used to schedule plans (Projects page).</p>
+    <label title="Each logged-in character: 1 of each, plus Mass Production and Advanced Mass Production (manufacturing), Laboratory Operation and Advanced Laboratory Operation (copy &amp; invent), Mass Reactions and Advanced Mass Reactions. Characters not logged in aren't counted.">
       <input type="checkbox" name="slots_from_characters" {{ 'checked' if settings.slots.from_characters }}> From my logged-in characters' skills</label>
     {% set ro = 'readonly' if settings.slots.from_characters %}
     <label>Manufacturing <input type="number" name="slots_manufacturing" min="0" max="1000" value="{{ settings.slots.manufacturing }}" {{ ro }}></label>
     <label>Reactions <input type="number" name="slots_reaction" min="0" max="1000" value="{{ settings.slots.reaction }}" {{ ro }}></label>
-    <label>Science <span class="muted">(copying and invention)</span> <input type="number" name="slots_science" min="0" max="1000" value="{{ settings.slots.science }}" {{ ro }}></label>
+    <label>Copy &amp; invent <input type="number" name="slots_science" min="0" max="1000" value="{{ settings.slots.science }}" {{ ro }}></label>
     <label>Cycle, days <input name="cycle_days" class="short" value="{{ settings.slots.cycle_days }}"></label>
     <p class="muted">How often you log in to start jobs, in days. A job starts only at a login,
       so a slot that frees up in between waits for the next. Reaction and invention jobs are
@@ -106,7 +106,7 @@
       longest job length. 0: start jobs whenever a slot frees up.</p>
     <label>Manufacturing every <input name="manufacturing_login_days" class="short" value="{{ settings.slots.manufacturing_login_days }}"></label>
     <label>Reactions every <input name="reaction_login_days" class="short" value="{{ settings.slots.reaction_login_days }}"></label>
-    <label>Science every <input name="science_login_days" class="short" value="{{ settings.slots.science_login_days }}"></label>
+    <label>Copy &amp; invent every <input name="science_login_days" class="short" value="{{ settings.slots.science_login_days }}"></label>
   </section>
 
   <section>

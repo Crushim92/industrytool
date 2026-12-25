@@ -1,21 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Weekly · The Black Book{% endblock %}
+{% block title %}Weekly plan · The Black Book{% endblock %}
 {% block body %}
+{% set per = settings.slots.cycle_days | cycle %}
 <section class="panel">
   <h2>Weekly plan</h2>
-  <p class="muted">What to build every {{ settings.slots.cycle_days }} days on
-    {{ settings.slots.manufacturing }} manufacturing, {{ settings.slots.reaction }} reaction and
-    {{ settings.slots.science }} science slots, with at most {{ settings.weekly.capital | isk(0) }} ISK tied up,
-    at most {{ settings.weekly.max_item_share | pct }} of it in one item, and selling
-    {{ settings.market.market_share | pct }} of each item's daily sales.
-    {%- set w = settings.weekly %}
-    {% if w.categories or w.techs %}Only
-      {% if w.techs %}Tech {{ w.techs | join(', ') }}{% endif %}
-      {{ w.categories | join(', ') if w.categories else 'items' }}.{% endif %}
-    {% if w.skip_rigs %}No rigs.{% endif %}
-    {% if w.buy_intermediates %}Components and composites are built; the reaction products below them are bought.{% endif %}
-    Change these in <a href="/settings">Settings</a>.</p>
-
+  {%- set s = settings.slots %}{% set w = settings.weekly %}
+  <p class="muted">{{ s.manufacturing }} manufacturing, {{ s.reaction }} reaction and {{ s.science }} copy &amp; invent slots
+    · at most {{ w.capital | isk(0) }} ISK tied up, {{ w.max_item_share | pct }} in one item
+    · selling {{ settings.market.market_share | pct }} of each item's daily sales
+    {%- if w.categories or w.techs %} · only {% if w.techs %}Tech {{ w.techs | join(', ') }} {% endif %}{{ w.categories | join(', ') if w.categories else 'items' }}{% endif %}
+    · <a href="/settings">change</a></p>
   {% if suggestion is none %}
     <p class="muted">The item table hasn't been costed yet{% if jobs.evaluate.running %}: costing now, reload in a few seconds{% endif %}.</p>
   {% else %}
@@ -25,50 +19,47 @@
         Until then the numbers below come from the item table's one-unit costs, which miss what a week's
         worth costs (thin sell orders for inputs, hauling). Reload in a minute.</div>
     {% endif %}
-    <p class="muted">{{ found.chosen | length }} items to choose from.
-      {% if found.filtered %}{{ found.filtered }} profitable item{{ 's are' if found.filtered != 1 else ' is' }} outside the "Build only" filter.{% endif %}
-      {% if found.no_history %}{{ found.no_history }} profitable item{{ 's have' if found.no_history != 1 else ' has' }} no market history yet, so {{ 'they' if found.no_history != 1 else 'it' }} can't be sized:
-        <a href="/data">fetch history</a> to include them.{% endif %}
-      {% if found.flagged %}{{ found.flagged }} profitable item{{ 's are' if found.flagged != 1 else ' is' }} left out: flagged, or the blueprint isn't owned.{% endif %}
-      {% if found.screened %}Left out by the market screen and the profit-per-job minimum:
-        {% for why, n in found.screened | dictsort(by='value', reverse=true) %}{{ n }} ({{ why }}){{ ', ' if not loop.last else '.' }}{% endfor %}{% endif %}</p>
-
-    {% if suggestion.fits %}
-      <div class="notice ok">Checked with the planner and scheduler: it fits{% if suggestion.rounds > 1 %} after {{ suggestion.rounds - 1 }} cut{{ 's' if suggestion.rounds > 2 }}{% endif %}.</div>
-    {% else %}
+    {% if not suggestion.fits %}
       <div class="notice error">{{ suggestion.problem | capitalize }}{% if suggestion.planned %}, even after {{ suggestion.rounds }} rounds of cuts{% endif %}.</div>
     {% endif %}
+    <details>
+      <summary>{{ found.chosen | length }} items to choose from. Why aren't some items here?</summary>
+      <ul class="muted">
+        {% if found.filtered %}<li>{{ found.filtered }} profitable item{{ 's are' if found.filtered != 1 else ' is' }} outside the "Build only" filter in Settings.</li>{% endif %}
+        {% if found.no_history %}<li>{{ found.no_history }} profitable item{{ 's have' if found.no_history != 1 else ' has' }} no market history yet:
+          <a href="/data">fetch history</a> to include {{ 'them' if found.no_history != 1 else 'it' }}.</li>{% endif %}
+        {% if found.flagged %}<li>{{ found.flagged }} profitable item{{ 's are' if found.flagged != 1 else ' is' }} flagged, or the blueprint isn't owned.</li>{% endif %}
+        {% for why, n in found.screened | dictsort(by='value', reverse=true) %}<li>{{ n }}: {{ why }}.</li>{% endfor %}
+        {% if w.skip_rigs %}<li>Rigs are left out.</li>{% endif %}
+        {% if w.buy_intermediates %}<li>Components and composites are built; the reaction products below them are bought.</li>{% endif %}
+      </ul>
+    </details>
   {% endif %}
 </section>
-
 {% if changes %}
 {% set standing = changes.standing %}
 {% if health %}
 <section class="panel">
-  <h2>Health of the standing plan</h2>
-  <p class="muted">How each item's market is doing, from the last price refresh and market history.
-    <b>Watch</b>: keep selling but look again next week. <b>Rotate out</b>: the market has turned
-    against it. Refresh prices and history before deciding.
-    {% if own %}Your own columns come from the last read on the <a href="/characters">Characters</a>
-    page: more than 2 weeks of output unsold means watch, more than 4 rotate out.{% endif %}</p>
+  <h2>Health of your weekly plan</h2>
+  <p class="muted"><b>Watch</b>: keep selling, look again next {{ per }}. <b>Rotate out</b>: the market has
+    turned against it. Refresh prices and history before deciding.
+    {% if own %}Your sales come from the last read on <a href="/characters">Characters</a>;
+    what to list or reprice is on <a href="/week">This week</a>.{% endif %}</p>
   {% if own and unread %}
     <div class="notice">Not counted, as no logged-in character has the role to read them:
       {{ unread | join('; ') }}. Corporation orders your characters placed still count.</div>
   {% endif %}
-  <table class="compact">
-    <tr><th>Item</th><th>Status</th><th class="num">Units/cycle</th>
-      <th class="num" title="Your units per cycle as a share of what the region sells in a cycle">Share</th>
-      <th class="num" title="Today's cheapest sell price over the 30-day average traded price">Price vs avg</th>
-      <th class="num" title="Last 7 days' sales over the 30-day average">Sales vs avg</th>
+  <div class="scroll"><table class="compact wrap-head">
+    <tr><th colspan="4"></th><th colspan="4" class="group">Market</th>{% if own %}<th colspan="2" class="group">Your sales</th>{% endif %}<th colspan="2"></th></tr>
+    <tr><th>Item</th><th>Status</th><th class="num">Units/{{ per }}</th>
+      <th class="num" title="Your units per {{ per }} as a share of what the region sells in that time">Share</th>
+      <th class="num" title="Today's cheapest sell price over the 30-day average traded price">Price vs 30-day avg</th>
+      <th class="num" title="Last 7 days' sales over the 30-day average">Sales vs 30-day avg</th>
       <th class="num" title="Units on sell orders, in days of sales">Days listed</th>
-      <th class="num" title="Sell prices within 2% of the cheapest">Close sellers</th>
+      <th class="num" title="Sell orders priced within 2% of the cheapest">Sellers within 2%</th>
       {% if own %}
-      <th class="num" title="Units on your open sell orders">Listed</th>
-      <th class="num" title="Your orders at the market hub priced above its cheapest sell (at the last price refresh)">Undercut</th>
-      <th class="num" title="Units in your hangars, not listed">In hangars</th>
       <th class="num" title="Units you sold in the last 7 days">Sold 7d</th>
-      <th class="num" title="Average price of those sales">Avg sale</th>
-      <th class="num" title="Listed and hangar units, in weeks of the plan's output">Weeks unsold</th>
+      <th class="num" title="Units on your sell orders plus units in your hangars, in weeks of the plan's output. Over 2 means watch, over 4 rotate out.">Weeks unsold</th>
       {% endif %}
       <th>Why</th><th></th></tr>
     {% for h in health %}
@@ -82,24 +73,17 @@
         <td class="num">{{ '{:.1f}'.format(sig.days_listed) if sig and sig.days_listed is not none else '' }}</td>
         <td class="num">{{ sig.near_best if sig else '' }}</td>
         {% if own %}{% set m = h.sales %}
-        <td class="num">{{ '{:,}'.format(m.listed) if m else '' }}</td>
-        <td class="num {{ 'warn' if m and m.undercut }}">{{ '{} of {}'.format(m.undercut, m.orders) if m and m.orders else '' }}</td>
-        <td class="num">{{ '{:,}'.format(m.in_hangars) if m else '' }}</td>
         <td class="num">{{ '{:,}'.format(m.sold) if m else '' }}</td>
-        <td class="num">{{ m.average_price | isk(0) if m and m.average_price is not none else '' }}</td>
         <td class="num">{{ '{:.1f}'.format(h.weeks_unsold) if h.weeks_unsold is not none else '' }}</td>
         {% endif %}
-        <td>{{ h.health.reasons | join('; ') }}</td>
+        <td class="wrap">{{ h.health.reasons | join('; ') }}</td>
         <td><form method="post" action="/weekly/rotate" class="inline">
           <input type="hidden" name="type_id" value="{{ h.type_id }}">
           <button class="small {{ '' if h.health.status == 'rotate out' else 'secondary' }}"
-            title="Take it out of the standing plan and leave it out of suggestions for {{ settings.weekly.bench_weeks }} week{{ 's' if settings.weekly.bench_weeks != 1 }}">Rotate out</button>
+            title="Take it out of your weekly plan and leave it out of suggestions for {{ settings.weekly.bench_weeks }} week{{ 's' if settings.weekly.bench_weeks != 1 }}. The suggested changes below then fill the gap, preferring items that use the components the plan already builds.">Rotate out</button>
         </form></td></tr>
     {% endfor %}
-  </table>
-  <p class="muted">Rotating an item out takes it out of the standing plan; the changes below then
-    suggest what to build instead, preferring items that use components and composites the plan
-    already builds.</p>
+  </table></div>
 </section>
 {% endif %}
 {% if benched %}
@@ -119,10 +103,10 @@
 </section>
 {% endif %}
 <section class="panel">
-  <h2>Changes to the standing plan: <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h2>
+  <h2>Suggested changes to <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h2>
   {% if changes.changes %}
-    <p class="muted">The {{ changes.changes | length }} change{{ 's' if changes.changes | length != 1 }} (at most {{ settings.weekly.max_changes }} per cycle)
-      that move it furthest towards the best plan from scratch, below.</p>
+    <p class="muted">The {{ changes.changes | length }} change{{ 's' if changes.changes | length != 1 }} (at most {{ settings.weekly.max_changes }} per {{ per }})
+      that move it furthest towards the ideal plan below.</p>
     {% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
     <table class="compact">
       <tr><th>Item</th><th class="num">Units now</th><th class="num">Suggested</th><th class="num" title="Estimated from the item table">Profit change</th></tr>
@@ -143,28 +127,38 @@
       {% for t in changes.unknown %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% endfor %}.</p>
   {% endif %}
   {% if changes.fits %}
-    <div class="notice ok">With these changes: profit {{ changes.planned.profit_cash | isk(0) }} per cycle,
+    <div class="notice ok">{{ 'With these changes' if changes.changes else 'As it is' }}: profit {{ changes.planned.profit_cash | isk(0) }} per {{ per }},
       peak {{ changes.schedule.peak_capital | isk(0) }} ISK tied up, and the slots keep up.</div>
   {% else %}
     <div class="notice error">With these changes it doesn't fit: {{ changes.problem or 'it could not be checked' }}.
-      Allow more changes per cycle in Settings, or start again from the plan below.</div>
+      Allow more changes per {{ per }} in Settings, or start again from the ideal plan below.</div>
   {% endif %}
   {% if changes.changes %}
     <form method="post" action="/weekly/apply"><button>Apply these changes</button>
-      <span class="muted">Updates the standing plan and opens it on the Plan page.</span></form>
+      <span class="muted">Updates your weekly plan and opens it on the Projects page.</span></form>
   {% endif %}
 </section>
 {% endif %}
-
 {% if suggestion and suggestion.allocation.steps %}
 {% set alloc = suggestion.allocation %}
 {% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
 <section class="panel">
-  <h2>{{ 'Best plan from scratch' if changes else 'Builds per cycle' }}</h2>
+  <h2>{{ 'Ideal plan (starting over)' if changes else 'Builds per ' ~ per }}</h2>
+  {% if suggestion.planned and suggestion.schedule %}
+    {% set planned = suggestion.planned %}{% set sched = suggestion.schedule %}
+    <div class="notice {{ 'ok' if suggestion.fits else 'error' }}" title="The planner's and scheduler's figures differ from the estimates in the table: they pool components, buy through order depth and round to whole jobs. Expected invention attempts, no stock used.">
+      Checked by the scheduler{% if suggestion.rounds > 1 %} after {{ suggestion.rounds - 1 }} cut{{ 's' if suggestion.rounds > 2 }}{% endif %}:
+      profit <b class="{{ 'pos' if planned.profit_cash and planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</b> per {{ per }}
+      · spends {{ planned.cash_cost | isk(0) }} per {{ per }}{% if planned.depth_extra %} (incl. order depth {{ planned.depth_extra | isk(0) }}){% endif %}
+      · peak {{ sched.peak_capital | isk(0) }} ISK tied up
+      · a batch takes {{ sched.steady.lead | duration }}
+      · slots busy:{% for kind, slots in sched.slots.items() %} {{ slot_label[kind.value] }} <span class="{{ 'neg' if sched.steady.load.get(kind, 0) > 1 }}">{{ sched.steady.load.get(kind, 0) | pct }}</span>{{ ',' if not loop.last }}{% endfor %}
+    </div>
+  {% endif %}
   <div class="scroll"><table class="compact">
-    <tr><th>Item</th><th class="num">Units</th><th>Limited by</th><th class="num" title="Estimated: the item table's profit, scaled">Profit</th>
-      <th class="num" title="Manufacturing slot-days per cycle">Mfg days</th><th class="num" title="Reaction slot-days per cycle">Reaction days</th><th class="num" title="Science (copying and invention) slot-days per cycle">Science days</th>
-      <th class="num" title="Estimated: batches out at once over lead time and a cycle of selling">ISK tied up</th></tr>
+    <tr><th>Item</th><th class="num">Units</th><th title="What stopped it growing: its market, its share of the ISK, the ISK left, or a kind of slot">Limited by</th><th class="num" title="Estimated: the item table's profit, scaled">Profit</th>
+      <th class="num" title="Manufacturing slot-days per {{ per }}">Manufacturing slot-days</th><th class="num" title="Reaction slot-days per {{ per }}">Reaction slot-days</th><th class="num" title="Copying and invention slot-days per {{ per }}">Copy &amp; invent slot-days</th>
+      <th class="num" title="Estimated: batches out at once over lead time and a {{ per }} of selling">ISK tied up</th></tr>
     {% for item in suggestion.items() %}
       {% set c = by_id[item.type_id] %}{% set n = alloc.steps[item.type_id] %}
       <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}</td>
@@ -181,27 +175,9 @@
       <td class="num">{{ (alloc.work.get('science', 0) / 86400) | isk }}</td>
       <td class="num">{{ alloc.capital | isk(0) }}</td></tr>
   </table></div>
-  <p class="muted">"Limited by" is what stopped an item growing: its market, its share of the ISK, the ISK left, or a kind of slot.</p>
-
-  {% if suggestion.planned and suggestion.schedule %}
-    {% set planned = suggestion.planned %}{% set sched = suggestion.schedule %}
-    <h3>Checked with the planner and scheduler</h3>
-    <dl>
-      <dt>Profit per cycle</dt><dd class="{{ 'pos' if planned.profit_cash and planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>
-      <dt>ISK per cycle</dt><dd>{{ planned.cash_cost | isk(0) }}{% if planned.depth_extra %} <span class="muted">(incl. order depth {{ planned.depth_extra | isk(0) }})</span>{% endif %}</dd>
-      <dt>Peak ISK tied up</dt><dd>{{ sched.peak_capital | isk(0) }}</dd>
-      <dt>Batch time</dt><dd>{{ sched.steady.lead | duration }}</dd>
-      {% for kind, slots in sched.slots.items() %}
-        <dt>{{ kind.value | capitalize }} load</dt><dd class="{{ 'neg' if sched.steady.load.get(kind, 0) > 1 }}">{{ sched.steady.load.get(kind, 0) | pct }}</dd>
-      {% endfor %}
-    </dl>
-    <p class="muted">Pooled components, order depth and whole jobs make these differ from the estimates above.
-      Expected invention attempts, no stock used.</p>
-  {% endif %}
-
   <form method="post" action="/weekly/send">
-    <button>{{ 'Replace the standing plan with this' if changes else 'Make this the standing weekly plan' }}</button>
-    <span class="muted">Saves it as a project and opens it on the Plan page for the buy list and build order.</span>
+    <button>{{ 'Replace your weekly plan with this' if changes else 'Make this your weekly plan' }}</button>
+    <span class="muted">Saves it as a project and opens it on the Projects page for the buy list and build order.</span>
   </form>
 </section>
 {% endif %}

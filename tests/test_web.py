@@ -789,10 +789,10 @@ def weekly_client(tmp_path: Path) -> TestClient:
 def test_weekly_page_suggests_and_checks(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     page = text(client.get("/weekly").text)
-    assert "Builds per cycle" in page
+    assert "Builds per week" in page
     assert "Damage Control II" in page and "Rifter" in page
-    assert "Checked with the planner and scheduler: it fits" in page
-    assert "Peak ISK tied up" in page
+    assert "Checked by the scheduler" in page
+    assert "ISK tied up" in page
     assert "profitable item has no market history" in page  # the third fixture row
 
 
@@ -850,7 +850,7 @@ def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
     state = client.app.state.app_state  # type: ignore[attr-defined]
     client.post("/weekly/send")
     page = text(client.get("/weekly").text)
-    section = page.split("Health of the standing plan")[1].split("Changes to the standing plan")[0]
+    section = page.split("Health of your weekly plan")[1].split("Suggested changes to")[0]
     # No history stored in the test database: both items are watched for it.
     assert section.count("no market history") == 2 and section.count("Watch") >= 2
     assert "Damage Control II" in section and "Rifter" in section
@@ -869,7 +869,7 @@ def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
         {"item_id": 5, "location_id": fx.JITA_STATION, "location_flag": "Hangar",
          "type_id": fx.MOD_T2, "quantity": units[fx.MOD_T2] * 3, "is_singleton": False}],
         1, read_by=1)  # fmt: skip
-    section = text(client.get("/weekly").text).split("Health of the standing plan")[1]
+    section = text(client.get("/weekly").text).split("Health of your weekly plan")[1]
     assert "Weeks unsold" in section
     # 2 cycles listed and 3 in the hangar, at a 7-day cycle: 5 weeks unsold.
     assert "5.0 weeks of your output unsold" in section
@@ -918,19 +918,19 @@ def test_rotating_an_item_out_of_the_standing_plan(tmp_path: Path) -> None:
 def test_routine_page_for_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]
-    assert "No standing weekly plan yet" in text(client.get("/routine").text)
+    assert "No weekly plan yet" in text(client.get("/routine").text)
 
     client.post("/weekly/send")
     page = text(client.get("/routine").text)
-    assert "Weekly routine" in page and "Day 1" in page
-    assert "Each cycle: buy and sell" in page
+    assert "Daily jobs" in page and "Day 1" in page
+    assert "multibuy text and hauls are on the Projects page" in page
     assert "Damage Control II" in page and "Rifter" in page
     # Any project can be shown, and the picker names them.
     standing = state.settings.weekly.standing_project
     html = client.get(f"/routine?project={standing}").text
     assert "Day 1" in text(html)
     assert f'<option value="{standing}" selected>Weekly plan ' in html
-    assert "(standing plan)" in html
+    assert "(your weekly plan)" in html
 
 
 def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
@@ -962,7 +962,7 @@ def test_weekly_changes_to_the_standing_plan(tmp_path: Path) -> None:
     best = {i.type_id: i.units for i in project.items}
 
     page = text(client.get("/weekly").text)
-    assert "Changes to the standing plan" in page and "Best plan from scratch" in page
+    assert "Suggested changes to" in page and "Ideal plan (starting over)" in page
     assert "No change would help" in page  # it is the best plan
 
     # Run fewer Damage Control IIs than the best plan, and an item with no history.
@@ -1019,7 +1019,7 @@ def test_lines_page_suggests_checked_lines(tmp_path: Path) -> None:
     page = text(client.get("/lines").text)
     assert "Line 1:" in page and "Use this line" in page
     assert "Damage Control II" in page
-    assert "Peak ISK tied up" in page
+    assert "ISK tied up" in page
     # The ISK per line defaults to a third of the weekly capital, and can be set.
     assert 'value="6,666,666,667"' in client.get("/lines").text
     assert 'value="5,000,000,000"' in client.get("/lines?isk=5,000,000,000").text
@@ -1144,7 +1144,7 @@ def test_character_login(tmp_path: Path) -> None:
     site = state.stock_sites()[0]
     client.post("/stock/locations", data={"site_60003760": site, "site_1035466617946": ""})
     assert state.stock()[site] == {34: 400}
-    assert f"{site} from EVE" in text(client.get("/stock").text)
+    assert f"{site} from your hangars" in text(client.get("/stock").text)
     client.post("/stock/locations", data={"site_60003760": ""})
     assert site not in state.stock()
     # The structure: 7 Pyerite in the hangar, and 4 Damage Control II still being built.
@@ -1154,7 +1154,7 @@ def test_character_login(tmp_path: Path) -> None:
     # The Week page: our jobs only (corporation job 12 is another member's).
     state.cheapest_sells = lambda settings: {fx.MOD_T2: D(100)}  # the hub's book
     week = text(client.get("/week").text)
-    assert "Running now 0 0 1" in week
+    assert "Running now 1 0 0" in week
     assert "Damage Control II 4" in week  # left over: not in a standing plan here
     # To do: the Damage Control II order at 999,999 is above the hub's cheapest.
     assert "Damage Control II 999,999.00 100.00 3" in week

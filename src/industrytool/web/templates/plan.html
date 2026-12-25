@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Plan · The Black Book{% endblock %}
+{% block title %}Projects · The Black Book{% endblock %}
 {% block body %}
 <datalist id="products">{% for n in products %}<option value="{{ n }}">{% endfor %}</datalist>
 
@@ -130,13 +130,13 @@
     <div class="notice error">Your slots can't keep up: each batch finishes later than the one before. Plan less, or add slots.</div>
   {% endif %}
   <table class="compact">
-    <tr><th>Slots</th><th class="num">Slots</th><th class="num">Work per batch, slot-days</th>
+    <tr><th>Jobs</th><th class="num">Slots</th><th class="num">Work per batch, slot-days</th>
       <th class="num" title="Work per batch / (slots × cycle). Over 100%, the slots can't keep up.">Load</th>
       <th title="Share of slot time busy once batches overlap, as in a running operation">Busy</th></tr>
     {% for kind, slots in schedule.slots.items() %}
       {% set load = st.load.get(kind) %}
       {% set busy = st.busy.get(kind, 0) %}
-      <tr><td>{{ kind.value | capitalize }}</td><td class="num">{{ slots }}</td>
+      <tr><td>{{ slot_label[kind.value] }}</td><td class="num">{{ slots }}</td>
         <td class="num">{{ schedule.work_days.get(kind, 0) | isk }}</td>
         <td class="num {{ 'neg' if load and load > 1 }}">{{ ('no slots' if not slots else load | pct) if load is not none else '' }}</td>
         <td><span class="bar"><span style="width: {{ [busy * 100, 100] | min }}%"></span></span> {{ busy | pct }}</td></tr>
@@ -159,7 +159,7 @@
 <section class="panel">
   <h2>Invention</h2>
   <table class="compact">
-    <tr><th>Copies of</th><th>Site</th><th class="num">Copies</th><th class="num">Runs each</th><th class="num">Unused runs</th><th class="num">Chance</th>
+    <tr><th>Copies of</th><th>Facility</th><th class="num">Copies</th><th class="num">Runs each</th><th class="num">Unused runs</th><th class="num">Chance</th>
       <th class="num">Expected attempts</th><th class="num">Planned attempts</th><th>Decryptor</th><th class="num">ME/TE</th><th class="num">Fees</th><th class="num">Time</th></tr>
     {% for i in p.inventions %}
       <tr><td>{{ i.item.name }}</td><td>{{ i.site }}</td><td class="num">{{ i.copies }}</td><td class="num">{{ i.runs_per_copy }}</td>
@@ -175,7 +175,7 @@
 <section class="panel">
   <h2>Build order</h2>
   <table class="compact">
-    <tr><th>#</th><th>Item</th><th>Activity</th><th>Site</th><th class="num">Needed</th><th class="num">From stock</th>
+    <tr><th>#</th><th>Item</th><th>Activity</th><th>Facility</th><th class="num">Needed</th><th class="num">From stock</th>
       <th class="num">Runs</th><th class="num">Jobs</th><th class="num">Made</th><th class="num">ME/TE</th><th class="num">Fees</th><th class="num">Longest job</th></tr>
     {% for s in p.steps %}
       <tr class="{{ 'tree buy' if not s.runs }}">
@@ -250,7 +250,7 @@
 <section class="panel">
   <h2>Stock used</h2>
   <table class="compact">
-    <tr><th>Site</th><th>Item</th><th class="num">Quantity</th><th class="num">Value</th></tr>
+    <tr><th>Facility</th><th>Item</th><th class="num">Quantity</th><th class="num">Value</th></tr>
     {% for x in p.stock_used %}<tr><td>{{ x.site }}</td><td>{{ x.item.name }}</td><td class="num">{{ '{:,}'.format(x.quantity) }}</td><td class="num">{{ x.value | isk(0) }}</td></tr>{% endfor %}
   </table>
 </section>
@@ -262,7 +262,7 @@
   <h2>Left over</h2>
   <p class="muted">Made beyond what the project needs, because jobs come in whole runs, and copy runs not used.</p>
   <table class="compact">
-    <tr><th>Site</th><th>Item</th><th class="num">Quantity</th><th class="num">Value</th></tr>
+    <tr><th>Facility</th><th>Item</th><th class="num">Quantity</th><th class="num">Value</th></tr>
     {% for x in p.leftovers %}<tr><td>{{ x.site }}</td><td>{{ x.item.name }}</td><td class="num">{{ '{:,}'.format(x.quantity) }}</td><td class="num">{% if x.value is not none %}{{ x.value | isk(0) }}{% else %}<span class="muted">no price</span>{% endif %}</td></tr>{% endfor %}
     {% for i in copy_leftovers %}<tr><td>{{ i.site }}</td><td>{{ i.item.name }} blueprint copy (ME {{ i.me }} / TE {{ i.te }})</td><td class="num">{{ i.unused_runs }} runs</td><td></td></tr>{% endfor %}
     {% if p.leftovers %}<tr class="total"><td colspan="3">Total, at today's buy prices</td><td class="num">{{ p.leftover_value | isk(0) }}</td></tr>{% endif %}

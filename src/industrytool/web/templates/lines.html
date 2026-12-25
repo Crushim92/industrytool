@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Lines · The Black Book{% endblock %}
+{% block title %}Product lines · The Black Book{% endblock %}
 {% block body %}
 <section class="panel">
-  <h2>Production lines</h2>
+  <h2>Product lines</h2>
   <p class="muted">Groups of items that share their components and reactions, so one weekly routine runs them:
     a few reactions, the components they feed, then the items. Each line builds its components and reactions
     and buys the rest. Items are sized to {{ settings.market.market_share | pct }} of their daily sales, at most
@@ -36,7 +36,7 @@
     {{ c.components | length }} component{{ 's' if c.components | length != 1 }},
     {{ c.reactions | length }} reaction{{ 's' if c.reactions | length != 1 }} to run every week.</p>
   <div class="scroll"><table class="compact">
-    <tr><th>Item</th><th class="num">Units per cycle</th></tr>
+    <tr><th>Item</th><th class="num">Units per {{ settings.slots.cycle_days | cycle }}</th></tr>
     {% for t, n in c.units.items() %}
       <tr><td>{{ names.get(t, t) }}</td><td class="num">{{ '{:,}'.format(n) }}</td></tr>
     {% endfor %}
@@ -51,8 +51,8 @@
   {% if c.planned and c.schedule %}
     {% set planned = c.planned %}{% set sched = c.schedule %}
     <dl>
-      <dt>Profit per cycle</dt><dd class="{{ 'pos' if planned.profit_cash and planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>
-      <dt>ISK per cycle</dt><dd>{{ planned.cash_cost | isk(0) }}</dd>
+      <dt>Profit per {{ settings.slots.cycle_days | cycle }}</dt><dd class="{{ 'pos' if planned.profit_cash and planned.profit_cash > 0 else 'neg' }}">{{ planned.profit_cash | isk(0) }}</dd>
+      <dt>ISK per {{ settings.slots.cycle_days | cycle }}</dt><dd>{{ planned.cash_cost | isk(0) }}</dd>
       <dt>Peak ISK tied up</dt><dd>{{ sched.peak_capital | isk(0) }}</dd>
       {% for kind, slots in sched.slots.items() %}
         {% set load = sched.steady.load.get(kind, 0) %}
@@ -67,7 +67,7 @@
       {% for t in c.line.intermediates | sort %}<input type="hidden" name="build" value="{{ t }}">{% endfor %}
       {% for t in c.bought %}<input type="hidden" name="buy" value="{{ t }}">{% endfor %}
       <button>Use this line</button>
-      <span class="muted">Saves it as a project that builds these components and reactions, and opens it on the Plan page.</span>
+      <span class="muted">Saves it as a project that builds these components and reactions, and opens it on the Projects page.</span>
     </form>
   {% else %}
     <div class="notice error">Doesn't fit: {{ c.problem or 'it could not be checked' }}.</div>
