@@ -342,8 +342,11 @@ def suggest(
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     problem = ""
+    best: Suggestion | None = None  # the most profitable plan that fit so far
     for n in range(1, MAX_ROUNDS + 1):
         if not allocation.steps:
+            if best is not None:
+                return best
             return Suggestion(allocation, found, None, None, n, False, "nothing to build")
         try:
             planned = _plan(state, settings, project_items(allocation, found))
@@ -358,18 +361,42 @@ def suggest(
             return Suggestion(allocation, found, None, None, n, False, str(exc))
         else:
             problem, cut = overrun(schedule, settings)
-            if not problem:
-                return Suggestion(allocation, found, planned, schedule, n, True)
-            # The ISK estimate (lead time plus a cycle) runs low when the login rhythm
-            # and selling stretch a batch: re-pick with every item's ISK scaled by how
-            # far off it was, so the weakest items drop out instead of all shrinking.
             scale = schedule.peak_capital / allocation.capital if allocation.capital else Decimal(1)
+            if not problem:
+                fitted = Suggestion(allocation, found, planned, schedule, n, True)
+                if best is None or _profit(fitted) > _profit(best):
+                    best = fitted
+                # The ISK estimate (an item's lead time at its table size, plus a cycle)
+                # can run far above the real peak: then ISK that the plan stopped at is
+                # in fact free. Re-pick with every item's ISK scaled down to match.
+                if n < MAX_ROUNDS and scale * RESCALE < 1 and _stopped_by_isk(allocation):
+                    found = rescaled(found, scale)
+                    allocation = allocate(found.chosen, lim, prefer)
+                    continue
+                return best
+            # The ISK estimate runs low when the login rhythm and selling stretch a
+            # batch: re-pick with every item's ISK scaled by how far off it was, so
+            # the weakest items drop out instead of all shrinking.
             if schedule.peak_capital > settings.weekly.capital and scale > RESCALE:
                 found = rescaled(found, scale)
                 allocation = allocate(found.chosen, lim, prefer)
                 continue
         allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
+    if best is not None:
+        return best
     return Suggestion(allocation, found, planned, schedule, MAX_ROUNDS, False, problem)
+
+
+def _profit(suggestion: Suggestion) -> Decimal:
+    planned = suggestion.planned
+    if planned is None or planned.profit_cash is None:
+        return Decimal(0)
+    return planned.profit_cash
+
+
+def _stopped_by_isk(allocation: Allocation) -> bool:
+    """Whether the ISK limit stopped any item growing (overall or its share)."""
+    return any(why in ("capital", "item share") for why in allocation.limited_by.values())
 
 
 # Each component or composite an item needs that the standing plan doesn't build

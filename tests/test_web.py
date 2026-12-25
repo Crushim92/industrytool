@@ -824,6 +824,35 @@ def test_weekly_suggestion_is_cut_until_it_fits(
     assert sum(cut.allocation.steps.values()) < sum(full.allocation.steps.values())
 
 
+def test_weekly_suggestion_uses_isk_the_estimate_wrongly_thought_tied_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from industrytool.engine.allocate import allocate, capital_per_step
+    from industrytool.web import weekly
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    settings = state.settings.model_copy(deep=True)
+    full = weekly.suggest(state, settings, state.results.rows)
+    assert full.fits and full.schedule is not None
+    # Allow the ISK the full plan really ties up, but estimate each item's ISK at ten
+    # times too much: the first pick stops early at the ISK limit.
+    settings.weekly.capital = full.schedule.peak_capital
+    settings.weekly.max_item_share = D(1)
+    monkeypatch.setattr(
+        "industrytool.web.weekly.capital_per_step", lambda *a: capital_per_step(*a) * 10
+    )
+    first = allocate(
+        weekly.candidates(state.results.rows, settings).chosen, weekly.limits(settings)
+    )
+    assert sum(first.steps.values()) < sum(full.allocation.steps.values())
+    # The check finds the real peak far lower and re-picks with the ISK scaled down.
+    result = weekly.suggest(state, settings, state.results.rows)
+    assert result.fits and result.rounds > 1 and result.schedule is not None
+    assert result.allocation.steps == full.allocation.steps
+    assert result.schedule.peak_capital <= settings.weekly.capital
+
+
 def test_weekly_candidates_are_costed_at_their_weekly_size(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
