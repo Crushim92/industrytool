@@ -7,12 +7,14 @@ settled state.
 Capital: each batch's cash (purchases, order depth and job fees) is out from
 its release until its last item is sold: the batch's finish plus the longest
 days to sell among its items. The peak is the most batches out at once times
-one batch's cash. Items without market history count no days to sell, so the
-peak can be low for them; they are listed.
+one batch's cash: a batch out for N cycles overlaps N, as one starts every
+cycle. Items without market history count no days to sell, so the peak can be
+low for them; they are listed.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -99,8 +101,17 @@ def schedule_plan(
         cash_per_batch=planned.cash_cost,
         sell_seconds=sell_seconds,
         no_history=tuple(t for t, d in sell_days.items() if d is None),
-        peak_batches=peak_overlap(out),
+        peak_batches=max(peak_overlap(out), batches_out(steady.lead + sell_seconds, cycle)),
     )
+
+
+def batches_out(seconds: Decimal, cycle: Decimal) -> int:
+    """Batches out at once in a running operation: one starts every ``cycle``, each out ``seconds``.
+
+    Only a few batches are simulated, so a batch out for many cycles overlaps
+    more batches than the simulation shows.
+    """
+    return math.ceil(seconds / cycle) if seconds > 0 else 0
 
 
 def plan_routine(planned: PlannedProject, slots: SlotSettings) -> Routine:

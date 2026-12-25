@@ -129,6 +129,24 @@ def test_schedule_plan_peak_capital() -> None:
     assert result.work_days[SlotKind.REACTION] == D(1000) / 86400
 
 
+def test_batches_out_for_many_cycles_all_tie_up_isk() -> None:
+    from industrytool.catalog.planning import PlannedProject
+    from industrytool.catalog.scheduling import batches_out, schedule_plan
+    from industrytool.catalog.settings import SlotSettings
+
+    assert batches_out(D(0), D(10)) == 0
+    assert batches_out(D(10), D(10)) == 1  # one ends as the next starts
+    assert batches_out(D(11), D(10)) == 2
+    planned = PlannedProject(plan=PLAN, sales=(), notes=())
+    slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1), **ANY_TIME)
+    # A batch every day, each out 1400 s plus 9 days to sell: 10 out at once, though
+    # only 4 batches are simulated.
+    result = schedule_plan(planned, slots, {T2: D(9)})
+    assert result.steady.batches == 4
+    assert result.peak_batches == 10
+    assert result.peak_capital == planned.cash_cost * 10
+
+
 def test_schedule_plan_refuses_too_many_jobs() -> None:
     from industrytool.catalog.planning import PlannedProject
     from industrytool.catalog.scheduling import MAX_JOBS, TooManyJobs, schedule_plan
