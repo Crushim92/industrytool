@@ -172,7 +172,41 @@ class FakeEsi:
                 "total_sp": 1,
             },
             f"{c}blueprints/": [],
-            f"{c}wallet/transactions/": [{"transaction_id": 7}],
+            f"{c}wallet/transactions/": [
+                {
+                    "transaction_id": 7,
+                    "date": "2026-12-22T10:00:00Z",
+                    "type_id": 2048,
+                    "quantity": 2,
+                    "unit_price": 500000.0,
+                    "is_buy": False,
+                    "is_personal": True,
+                    "location_id": STATION,
+                    "client_id": 1,
+                    "journal_ref_id": 70,
+                },
+            ],
+            f"{c}wallet/journal/": [
+                {
+                    "id": 70,
+                    "date": "2026-12-22T10:00:00Z",
+                    "ref_type": "market_transaction",
+                    "amount": 1000000.0,
+                    "description": "sold",
+                },
+                {
+                    "id": 71,
+                    "date": "2026-12-22T10:00:00Z",
+                    "ref_type": "transaction_tax",
+                    "amount": -36000.0,
+                },
+                {
+                    "id": 72,
+                    "date": "2026-12-21T08:00:00Z",
+                    "ref_type": "industry_job_tax",
+                    "amount": -12000.0,
+                },
+            ],
             f"{corp}industry/jobs/": [
                 job(10, "delivered", "2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z"),
                 job(11, "delivered", "2026-12-20T00:00:00Z", "2026-12-22T00:00:00Z"),

@@ -46,6 +46,9 @@ CHARACTER_DATASETS = (
             "/characters/{id}/blueprints/", paged=True),
     Dataset("transactions", "wallet transactions", "esi-wallet.read_character_wallet.v1",
             "/characters/{id}/wallet/transactions/"),
+    # Fees, taxes and job costs for the Results page (EVE keeps 30 days).
+    Dataset("journal", "wallet journal", "esi-wallet.read_character_wallet.v1",
+            "/characters/{id}/wallet/journal/", paged=True),
 )  # fmt: skip
 
 CORPORATION_DATASETS = (

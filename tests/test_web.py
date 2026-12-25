@@ -1285,10 +1285,15 @@ def test_character_login(tmp_path: Path) -> None:
     assert (saved.corporation_name, saved.roles) == ("Test Corp [TEST]", ("Factory_Manager",))
     assert saved.refresh_token == "refresh-2"  # renewed for the roles read
     read = text(page.split("Data read")[1].split("Corporation data")[0])
-    # orders 1, jobs 2, assets 5, skills 2, blueprints 0, transactions 1; corp jobs 3,
-    # and nothing tried for the reads the role doesn't allow.
-    mine = "Test O&#39;Pilot" + "".join(f" {n} just now" for n in (1, 2, 5, 2, 0, 1))
+    # orders 1, jobs 2, assets 5, skills 2, blueprints 0, transactions 1, journal 3;
+    # corp jobs 3, and nothing tried for the reads the role doesn't allow.
+    mine = "Test O&#39;Pilot" + "".join(f" {n} just now" for n in (1, 2, 5, 2, 0, 1, 3))
     assert mine in read
+    # The wallet reads went into the stored history, once each.
+    wallet = state.wallet_store()
+    assert [t.transaction_id for t in wallet.transactions()] == [7]
+    assert [e.entry_id for e in wallet.journal()] == [72, 70, 71]
+    assert state.record_wallets() == 0
     assert "Test Corp [TEST] — 3 just now — — —" in read
     corp = text(page.split("Corporation data")[1])
     assert "industry jobs Test O&#39;Pilot" in corp

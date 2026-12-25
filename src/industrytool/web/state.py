@@ -51,6 +51,7 @@ from industrytool.esi.character_data import (
 from industrytool.esi.characters import CharacterLogin, Sessions, corporation_reads
 from industrytool.esi.client import CircuitOpenError, EsiError
 from industrytool.esi.sso import LoginRefused, LoginStarts, Sso
+from industrytool.market import ledger
 from industrytool.market.data import MarketStore
 from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
 from industrytool.market.sales import OwnSales, SellOrder, own_sales, sell_orders
@@ -66,6 +67,7 @@ from industrytool.store.project_store import Project, ProjectStore
 from industrytool.store.settings_store import SettingsStore
 from industrytool.store.snapshot_store import SnapshotStore
 from industrytool.store.stock_store import StockStore
+from industrytool.store.wallet_store import WalletStore
 
 log = logging.getLogger(__name__)
 BLUEPRINT_CATEGORY = 9
@@ -251,6 +253,26 @@ class AppState:
 
     def snapshot_store(self) -> SnapshotStore:
         return SnapshotStore(connect(self.db_path))
+
+    def wallet_store(self) -> WalletStore:
+        return WalletStore(connect(self.db_path))
+
+    def record_wallets(self) -> int:
+        """Add each character's last wallet reads to the stored history (see
+        store.wallet_store); returns how many entries were new."""
+        snapshots = self.snapshot_store()
+        wallet = self.wallet_store()
+        added = 0
+        for s in snapshots.list():
+            if s.kind != CHARACTER or s.fetched_at is None:
+                continue
+            if s.dataset == "transactions":
+                data = snapshots.load(s.kind, s.owner_id, s.dataset)
+                added += wallet.add_transactions(ledger.parse_transactions(s.owner_id, data))
+            elif s.dataset == "journal":
+                data = snapshots.load(s.kind, s.owner_id, s.dataset)
+                added += wallet.add_journal(ledger.parse_journal(s.owner_id, data))
+        return added
 
     def sso(self) -> Sso:
         """The EVE login client. Raises SsoError when no client ID is configured."""
@@ -464,6 +486,7 @@ class AppState:
         finally:
             esi.close()
             cache.close()
+        self.record_wallets()
         self.sync_stock()
         self.apply_characters()
 

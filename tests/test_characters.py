@@ -144,6 +144,8 @@ def test_reading_datasets() -> None:
         assert count(read(esi, login, mine["skills"], fake.character_id)) == 2
         read(esi, login, mine["jobs"], fake.character_id)
         assert fake_esi.requests[-1].url.params["include_completed"] == "true"
+        journal = read(esi, login, mine["journal"], fake.character_id)
+        assert [e["id"] for e in journal] == [70, 71, 72]  # two pages
 
         wallets = read(esi, login, corp["transactions"], 98000001)
         assert [w["division"] for w in wallets] == [1, 2, 3, 4, 5, 6, 7]
