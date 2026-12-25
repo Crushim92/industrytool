@@ -57,4 +57,5 @@ layout, PLAN.md the design and game rules, ESI.md the ESI rules. Read the releva
 
 - Show ISK in full (10,906,202,542.95), never compact (10.9B).
 - Keep the Shipping column in the Items table, even when it's all zero.
+- When a page, button or setting changes, update GUIDE.md (the player's guide) to match.
 - Write UI text in plain words a player understands; EVE terms are fine, code terms aren't.

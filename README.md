@@ -6,19 +6,21 @@ A local web app for EVE Online industry. It works out the full build tree, job c
 every buildable item, using live Jita prices and your own facilities, skills and blueprints.
 Then it plans builds from your stockpiles.
 
+**New here? Read the [player's guide](GUIDE.md):** how to set it up and use it, step by step.
+
 - **Items:** one searchable, sortable table of every item that can be built: cost, revenue, fees,
   profit, ROI and ISK/hour. Expand a row to see its build tree, with build-or-buy at every step.
 - **Covers:** T1, T2 (invention with decryptors), T3 (reverse engineering), capitals and
   components, and every reaction from moon goo to composites.
-- **This week:** jobs finished and running, output against your weekly plan, what to list and
+- **This week:** jobs finished and running, output against your build plan, what to list and
   reprice, and what's left over. **Week done** starts the next week.
-- **Weekly plan:** suggests a weekly operation that fits your ISK and job slots, and shows how
+- **Build plan:** suggests an operation that fits your ISK and job slots, and shows how
   each item's market (and your own sales) is doing, so items can be rotated out.
 - **Daily jobs:** what to start on each day of the week once the operation is running, by slot
   or by character: each job goes to a logged-in character with a free slot and the blueprint's
   skills, invention to your best inventor, each character at one facility where possible.
 - **Results:** what your characters' wallets say you made each week (sales, purchases, broker
-  fees, sales tax, job fees, contracts, net), and each item's sales against the weekly plan's
+  fees, sales tax, job fees, contracts, net), and each item's sales against the build plan's
   forecast. Needs a character login; the history grows beyond EVE's 30 days while the app runs.
 - **Product lines:** groups of items that share components and reactions.
 - **Projects:** pick items and units. It pools shared components, uses stock first, and lists the
@@ -119,7 +121,7 @@ stored for the Results page stays when a character is removed.
 
 ```bash
 make check            # ruff, mypy and pytest; run before every commit
-make check-real-save  # save the weekly plan's results on a frozen copy of your data
+make check-real-save  # save the build plan's results on a frozen copy of your data
 make check-real       # after a code change: compare with what was saved
 ```
 
