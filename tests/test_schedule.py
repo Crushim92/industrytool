@@ -187,3 +187,30 @@ def test_a_two_step_reaction_chain_runs_in_halves() -> None:
     state = steady_state(batch, {R: 2}, week, logins={R: week})
     assert state.keeps_up and state.load[R] == 1
     assert state.lead == 190  # starts at 0, final starts at the next login (100)
+
+
+def test_a_milestone_released_with_its_batch_doesnt_skip_the_week() -> None:
+    # An item taken all from stock is a milestone with nothing to wait for. Released
+    # with each batch, it once hid the events after it: the simulation jumped to the
+    # next batch, and the second reaction of batch 1 waited from day 10.5 to day 14.
+    batch = [
+        Job("done:9", None, D(0)),  # all from stock
+        Job("reaction:1:0", R, D("2.1") * DAY),
+        Job("done:1", None, D(0), ("reaction:1:0",)),
+        Job("reaction:2:0", R, D(3) * DAY, ("done:1", "done:9")),
+    ]
+    st = steady_state(batch, {R: 10}, 7 * DAY, batches=3, logins={R: D("3.5") * DAY})
+    starts = {p.job.key: p.start / DAY for p in st.schedule.placed}
+    assert starts["1:reaction:1:0"] == 7
+    assert starts["1:reaction:2:0"] == D("10.5")
+    assert starts["2:reaction:2:0"] == D("17.5")
+
+
+def test_a_job_of_no_time_doesnt_skip_what_ends_later() -> None:
+    jobs = [
+        Job("a", M, D(0), release=D(10)),
+        Job("b", M, D(5)),
+        Job("c", M, D(1), ("b",)),
+    ]
+    starts = {p.job.key: p.start for p in schedule(jobs, {M: 2}).placed}
+    assert starts["c"] == 5

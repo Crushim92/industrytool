@@ -156,6 +156,11 @@ def schedule(
                 placed.append(Placed(job, slot, now, end))
                 heapq.heappush(free_slots, (end, slot))
                 heapq.heappush(finishing, (end, key))
+        # Something done or released by now and not yet counted: a milestone released
+        # with its batch, or a job of no time. Count it before moving on, or the heads
+        # of the queues (now) would hide what comes after them.
+        if (finishing and finishing[0][0] <= now) or (pending and pending[0][0] <= now):
+            continue
         # Move to the next moment anything can change: a job ends, a batch is released,
         # or a slot frees up (at a login) for a job already waiting.
         moments = [h[0][0] for h in (finishing, pending) if h]
