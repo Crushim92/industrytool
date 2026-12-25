@@ -31,24 +31,24 @@ def job_count(plan: ProductionPlan, science_job: Decimal | None = None) -> int:
     builds = sum(len(step.job_seconds) for step in plan.steps)
     science = 0
     for inv in plan.inventions:
-        copy, invent = _science_runs(inv.attempts, inv.copy_seconds, _per_attempt(inv), science_job)
+        copy, invent = science_runs(inv.attempts, inv.copy_seconds, per_attempt(inv), science_job)
         science += len(copy) + len(invent)
     return builds + science
 
 
-def _per_attempt(inv: InventionStep) -> Decimal:
+def per_attempt(inv: InventionStep) -> Decimal:
     """Seconds of one invention run (the step's seconds include the copying)."""
     return Decimal(inv.seconds / inv.attempts - inv.copy_seconds) if inv.attempts else Decimal(0)
 
 
-def _science_runs(
-    attempts: int, copy_seconds: Decimal, per_attempt: Decimal, science_job: Decimal | None
+def science_runs(
+    attempts: int, copy_seconds: Decimal, invent_seconds: Decimal, science_job: Decimal | None
 ) -> tuple[list[int], list[int]]:
     """Runs per copy job and per invention job, for ``attempts`` attempts."""
     copies = split_evenly(attempts, _runs_in(copy_seconds, science_job)) if copy_seconds else []
     if science_job is None:
         return copies, [1] * attempts
-    return copies, split_evenly(attempts, _runs_in(per_attempt, science_job))
+    return copies, split_evenly(attempts, _runs_in(invent_seconds, science_job))
 
 
 def _runs_in(seconds_per_run: Decimal, limit: Decimal | None) -> int | None:
@@ -64,9 +64,9 @@ def plan_jobs(plan: ProductionPlan, science_job: Decimal | None = None) -> tuple
 
     for inv in plan.inventions:
         type_id = inv.item.type_id
-        per_attempt = _per_attempt(inv)
-        copy_runs, invent_runs = _science_runs(
-            inv.attempts, inv.copy_seconds, per_attempt, science_job
+        invent_seconds = per_attempt(inv)
+        copy_runs, invent_runs = science_runs(
+            inv.attempts, inv.copy_seconds, invent_seconds, science_job
         )
         copies = [
             Job(
@@ -83,7 +83,7 @@ def plan_jobs(plan: ProductionPlan, science_job: Decimal | None = None) -> tuple
             Job(
                 f"invent:{type_id}:{n}",
                 SlotKind.SCIENCE,
-                per_attempt * runs,
+                invent_seconds * runs,
                 after,
                 label=f"Invent {inv.item.name}" + (f" ({runs} runs)" if runs > 1 else ""),
             )

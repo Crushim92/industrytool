@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from industrytool.engine.plan import ProductionPlan
-from industrytool.engine.plan_schedule import plan_jobs
+from industrytool.engine.plan_schedule import per_attempt, plan_jobs, science_runs
 from industrytool.engine.schedule import SlotKind, SteadyState, steady_state
 
 DAY = Decimal(86400)
@@ -35,9 +35,24 @@ class RoutineLine:
 
 
 @dataclass(frozen=True)
+class RoutineJob:
+    """One job started in the cycle, kept apart so it can be given to a character."""
+
+    key: str  # "activity:type id:n", as plan_jobs names it (without the batch)
+    kind: SlotKind
+    activity: str  # "manufacturing", "reaction", "copy" or "invent"
+    type_id: int  # the item made; for copy and invent, the item the invented copies make
+    label: str
+    runs: int | None  # None if the plan doesn't say
+    start: Decimal  # seconds from the start of the cycle
+    seconds: Decimal
+
+
+@dataclass(frozen=True)
 class RoutineDay:
     day: int  # 1 = the first day of the cycle
     lines: tuple[RoutineLine, ...]
+    started: tuple[RoutineJob, ...] = ()  # the same jobs one by one, in start order
 
     def jobs(self, kind: SlotKind) -> int:
         return sum(line.jobs for line in self.lines if line.kind == kind)
@@ -72,16 +87,33 @@ def routine(
     wanted = min(MAX_BATCHES, max(4, math.ceil(steady.lead / cycle) + 2))
     if wanted > steady.batches:
         steady = steady_state(batch, slots, cycle, batches=wanted, logins=logins)
-    return _week(plan, steady, cycle)
+    return _week(plan, steady, cycle, science_job)
 
 
-def _week(plan: ProductionPlan, steady: SteadyState, cycle: Decimal) -> Routine:
+def _runs(
+    plan: ProductionPlan, science_job: Decimal | None
+) -> dict[tuple[str, int], tuple[int, ...]]:
+    """Runs of each job, by (activity, type id), in plan_jobs's order."""
     runs: dict[tuple[str, int], tuple[int, ...]] = {
         (step.activity, step.item.type_id): step.runs_per_job for step in plan.steps
     }
+    for inv in plan.inventions:
+        copies, attempts = science_runs(
+            inv.attempts, inv.copy_seconds, per_attempt(inv), science_job
+        )
+        runs["copy", inv.item.type_id] = tuple(copies)
+        runs["invent", inv.item.type_id] = tuple(attempts)
+    return runs
+
+
+def _week(
+    plan: ProductionPlan, steady: SteadyState, cycle: Decimal, science_job: Decimal | None
+) -> Routine:
+    runs = _runs(plan, science_job)
     start = cycle * (steady.batches - 2)
     end = start + cycle
     grouped: dict[tuple[int, SlotKind, str], list[tuple[int | None, Decimal]]] = defaultdict(list)
+    started: dict[int, list[RoutineJob]] = defaultdict(list)
     for placed in steady.schedule.placed:
         job = placed.job
         if job.kind is None or not start <= placed.start < end:
@@ -92,6 +124,18 @@ def _week(plan: ProductionPlan, steady: SteadyState, cycle: Decimal) -> Routine:
         per_job = runs.get((activity, int(type_id)))
         job_runs = per_job[int(n)] if per_job is not None and int(n) < len(per_job) else None
         grouped[(day, job.kind, job.label)].append((job_runs, job.seconds))
+        started[day].append(
+            RoutineJob(
+                key=f"{activity}:{type_id}:{n}",
+                kind=job.kind,
+                activity=activity,
+                type_id=int(type_id),
+                label=job.label,
+                runs=job_runs,
+                start=placed.start - start,
+                seconds=job.seconds,
+            )
+        )
 
     by_day: dict[int, list[RoutineLine]] = defaultdict(list)
     for (day, kind, label), jobs in grouped.items():
@@ -99,7 +143,11 @@ def _week(plan: ProductionPlan, steady: SteadyState, cycle: Decimal) -> Routine:
         longest = max(seconds for _, seconds in jobs)
         by_day[day].append(RoutineLine(kind, label, len(jobs), each, longest))
     days = tuple(
-        RoutineDay(day, tuple(sorted(lines, key=lambda line: (_ORDER[line.kind], line.label))))
+        RoutineDay(
+            day,
+            tuple(sorted(lines, key=lambda line: (_ORDER[line.kind], line.label))),
+            tuple(sorted(started[day], key=lambda j: (j.start, _ORDER[j.kind], j.key))),
+        )
         for day, lines in sorted(by_day.items())
     )
     return Routine(

@@ -61,3 +61,19 @@ def test_a_long_chain_is_simulated_long_enough_to_settle() -> None:
     # One cycle of a running operation starts both: this week's reaction and the
     # build of the batch started earlier.
     assert week.jobs(R) == 1 and week.jobs(M) == 1
+
+
+def test_each_day_keeps_its_jobs_one_by_one() -> None:
+    week = routine(CHAIN, SLOTS, WEEK, LOGINS)
+    first = week.days[0]
+    assert sum(line.jobs for line in first.lines) == len(first.started)
+    assert [(j.activity, j.type_id, j.runs) for j in first.started] == [
+        ("reaction", REACTION, 1),
+        ("reaction", REACTION, 1),
+        ("copy", T2, 3),
+        ("invent", T2, 3),
+    ]
+    assert all(j.start == 0 for j in first.started)  # the weekly login
+    (build,) = week.days[1].started
+    assert (build.activity, build.type_id, build.kind) == ("manufacturing", T2, M)
+    assert DAY <= build.start < 2 * DAY
