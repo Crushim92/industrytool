@@ -1,0 +1,8 @@
+{#- "(34 copies × 10)" after an invented item's units: how many whole invented copies they take. -#}
+{% macro copies(units, per_copy) -%}
+  {%- if per_copy and units -%}
+    {%- set n = units // per_copy -%}
+    {%- set extra = units - n * per_copy -%}
+    {{ ' ' }}<span class="muted" title="Invented copies of {{ per_copy }} unit{{ 's' if per_copy != 1 }} each{% if extra %}; {{ extra }} more unit{{ 's' if extra != 1 }} would need a part of another copy{% endif %}">({{ n }} cop{{ 'y' if n == 1 else 'ies' }} × {{ per_copy }}{% if extra %} + {{ extra }}{% endif %})</span>
+  {%- endif -%}
+{%- endmacro %}

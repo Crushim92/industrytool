@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}This week · The Black Book{% endblock %}
 {% macro period(r) %}{{ r.since.strftime('%a %d %b %H:%M') }} to {{ r.until.strftime('%a %d %b %H:%M') }} UTC{% endmacro %}
+{% from "_copies.html" import copies %}
 {% block body %}
 {% set order = [kinds.MANUFACTURING, kinds.REACTION, kinds.SCIENCE] %}
 <section class="panel">
@@ -27,7 +28,7 @@
       <tr><th>Item</th><th class="num">Per {{ per }}</th><th class="num" title="Per {{ per }}, for the days this week has run">Planned so far</th>
         <th class="num">Made this week</th>{% if last %}<th class="num">Made last week</th>{% endif %}</tr>
       {% for type_id, per_cycle, so_far, made, made_last in planned %}
-        <tr><td>{{ names.get(type_id, type_id) }}</td><td class="num">{{ '{:,}'.format(per_cycle) }}</td>
+        <tr><td>{{ names.get(type_id, type_id) }}</td><td class="num">{{ '{:,}'.format(per_cycle) }}{{ copies(per_cycle, per_copy.get(type_id)) }}</td>
           <td class="num">{{ '{:,}'.format(so_far) }}</td>
           <td class="num {{ 'warn' if made < so_far }}">{{ '{:,}'.format(made) }}</td>
           {% if last %}<td class="num">{{ '{:,}'.format(made_last) }}</td>{% endif %}</tr>

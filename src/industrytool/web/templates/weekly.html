@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Weekly plan · The Black Book{% endblock %}
+{% from "_copies.html" import copies %}
 {% block body %}
 {% set per = settings.slots.cycle_days | cycle %}
 <section class="panel">
@@ -66,7 +67,7 @@
       {% set sig = h.signals %}
       <tr><td>{{ names.get(h.type_id, h.type_id) }}</td>
         <td class="{{ 'neg' if h.health.status == 'rotate out' else 'warn' if h.health.status == 'watch' else 'pos' }}">{{ h.health.status | capitalize }}</td>
-        <td class="num">{{ '{:,}'.format(h.units) }}</td>
+        <td class="num">{{ '{:,}'.format(h.units) }}{{ copies(h.units, per_copy.get(h.type_id)) }}</td>
         <td class="num">{{ h.share | pct if h.share is not none else '' }}</td>
         <td class="num">{{ '{:.0%}'.format(sig.premium) if sig and sig.premium is not none else '' }}</td>
         <td class="num">{{ '{:.0%}'.format(sig.trend) if sig and sig.trend is not none else '' }}</td>
@@ -108,13 +109,15 @@
     <p class="muted">The {{ changes.changes | length }} change{{ 's' if changes.changes | length != 1 }} (at most {{ settings.weekly.max_changes }} per {{ per }})
       that move it furthest towards the ideal plan below.</p>
     {% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
+    {% set now = changes.current %}
     <table class="compact">
       <tr><th>Item</th><th class="num">Units now</th><th class="num">Suggested</th><th class="num" title="Estimated from the item table">Profit change</th></tr>
       {% for ch in changes.changes %}
         {% set c = by_id.get(ch.type_id) %}
         <tr><td>{{ names.get(ch.type_id, ch.type_id) }}</td>
-          <td class="num">{{ '{:,}'.format(ch.before * c.units_per_step) if c else '' }}</td>
-          <td class="num">{{ '{:,}'.format(ch.after * c.units_per_step) if c else 'drop' }}</td>
+          {% set before = now.get(ch.type_id, 0) %}{% set after = ch.after * c.units_per_step if c else 0 %}
+          <td class="num">{{ '{:,}'.format(before) if before else '' }}{{ copies(before, per_copy.get(ch.type_id)) }}</td>
+          <td class="num">{{ ('{:,}'.format(after) ~ copies(after, per_copy.get(ch.type_id))) if after else 'drop' }}</td>
           {% set delta = (ch.after - ch.before) * c.profit if c else none %}
           <td class="num {{ 'pos' if delta and delta > 0 else 'neg' if delta }}">{{ delta | isk(0) }}</td></tr>
       {% endfor %}
@@ -122,18 +125,22 @@
   {% else %}
     <p class="muted">No change would help within the limits: keep running it as it is.</p>
   {% endif %}
+  {% if changes.rounded %}
+    <p class="muted">Also rounded to whole invented copies:
+      {% for t in changes.rounded %}{{ names.get(t, t) }} {{ '{:,}'.format(changes.current[t]) }} → {{ '{:,}'.format(changes.units[t]) }}{{ ', ' if not loop.last }}{% endfor %}.</p>
+  {% endif %}
   {% if changes.unknown %}
     <p class="muted">Kept as they are, since there are no numbers to judge them by now (no market history, flagged, not profitable, or outside the "Build only" filter):
       {% for t in changes.unknown %}{{ names.get(t, t) }}{{ ', ' if not loop.last }}{% endfor %}.</p>
   {% endif %}
   {% if changes.fits %}
-    <div class="notice ok">{{ 'With these changes' if changes.changes else 'As it is' }}: profit {{ changes.planned.profit_cash | isk(0) }} per {{ per }},
+    <div class="notice ok">{{ 'With these changes' if changes.changes or changes.rounded else 'As it is' }}: profit {{ changes.planned.profit_cash | isk(0) }} per {{ per }},
       peak {{ changes.schedule.peak_capital | isk(0) }} ISK tied up, and the slots keep up.</div>
   {% else %}
     <div class="notice error">With these changes it doesn't fit: {{ changes.problem or 'it could not be checked' }}.
       Allow more changes per {{ per }} in Settings, or start again from the ideal plan below.</div>
   {% endif %}
-  {% if changes.changes %}
+  {% if changes.changes or changes.rounded %}
     <form method="post" action="/weekly/apply"><button>Apply these changes</button>
       <span class="muted">Updates your weekly plan and opens it on the Projects page.</span></form>
   {% endif %}
@@ -161,7 +168,7 @@
       <th class="num" title="Estimated: batches out at once over lead time and a {{ per }} of selling">ISK tied up</th></tr>
     {% for item in suggestion.items() %}
       {% set c = by_id[item.type_id] %}{% set n = alloc.steps[item.type_id] %}
-      <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}</td>
+      <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}{{ copies(item.units, per_copy.get(item.type_id)) }}</td>
         <td>{{ alloc.limited_by.get(item.type_id, '') }}</td>
         <td class="num pos">{{ (c.profit * n) | isk(0) }}</td>
         <td class="num">{{ (c.work.get('manufacturing', 0) * n / 86400) | isk }}</td>

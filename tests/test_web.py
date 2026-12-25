@@ -983,6 +983,47 @@ def test_weekly_changes_to_the_standing_plan(tmp_path: Path) -> None:
     assert after[fx.REACTION_OUT] == 3000  # kept
 
 
+def test_the_weekly_plan_invents_whole_copies(tmp_path: Path) -> None:
+    from industrytool.catalog.planning import ProjectItem
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    project = state.projects().get(state.settings.weekly.standing_project)
+    items = {i.type_id: (i.units, i.decryptor) for i in project.items}
+    # A Damage Control II copy has 10 runs: whole copies, with the decryptor they're sized for.
+    assert items[fx.MOD_T2] == (20, "none")
+    assert items[fx.SHIP][1] == "best"  # not invented
+    planned = state.plan(project)
+    assert planned is not None
+    assert [i.unused_runs for i in planned.plan.inventions] == [0]
+    assert "20 (2 copies × 10)" in text(client.get("/weekly").text)  # noqa: RUF001
+
+    # A plan with part of a copy is rounded on the next Apply, as no change of its own.
+    project.items = [
+        ProjectItem(fx.MOD_T2, 23, "best"),
+        ProjectItem(fx.SHIP, items[fx.SHIP][0], "best"),
+    ]
+    state.projects().save(project)
+    page = text(client.get("/weekly").text)
+    assert "No change would help" in page
+    assert "Also rounded to whole invented copies: Damage Control II 23 → 20" in page
+    assert "Apply these changes" in page
+    client.post("/weekly/apply")
+    after = {
+        i.type_id: (i.units, i.decryptor) for i in state.projects().get(project.project_id).items
+    }
+    assert after[fx.MOD_T2] == (20, "none")
+
+    # Under half a copy stays as it is rather than growing to a whole copy.
+    settings = state.settings.model_copy(deep=True)
+    settings.weekly.max_changes = 0
+    state.save_settings(settings)
+    project.items = [ProjectItem(fx.MOD_T2, 4, "best")]
+    state.projects().save(project)
+    assert "Also rounded" not in text(client.get("/weekly").text)
+
+
 def test_a_project_always_builds_its_listed_inputs(tmp_path: Path) -> None:
     """A project's always-build list beats the settings' Always buy, for that project only."""
     from industrytool.catalog.planning import ProjectItem

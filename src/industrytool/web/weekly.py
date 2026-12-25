@@ -1,7 +1,10 @@
 """The weekly plan: item table rows as allocator candidates, and a checked suggestion.
 
 Each row is one step: its runs, profit, slot time and cash, from the item
-table (so the step is whatever the row is costed at). An item can be chosen
+table (so the step is whatever the row is costed at). An invented item's step
+is one whole invented copy instead (all its runs), so a plan uses every copy
+it invents; its market cap is rounded to the nearest copy, and the decryptor
+the copy was sized for is kept (``Candidates.decryptor``). An item can be chosen
 only if its market history is known, since that sets how much the market
 takes: market share x units sold per day x days per cycle.
 
@@ -16,7 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from industrytool.catalog.lines import Intermediates
 from industrytool.catalog.planning import BEST, PlannedProject, ProjectItem
@@ -32,6 +35,7 @@ from industrytool.engine.allocate import (
     limited_changes,
     shrink,
 )
+from industrytool.engine.invention import NO_DECRYPTOR
 from industrytool.engine.plan import PlanError
 from industrytool.engine.schedule import SlotKind
 from industrytool.market.sales import OwnSales
@@ -51,6 +55,18 @@ class Candidates:
     filtered: int = 0  # profitable rows left out: not in the "Build only" filter
     # Profitable rows the market screen or the profit-per-job minimum left out, by reason.
     screened: dict[str, int] = field(default_factory=dict)
+
+    def decryptor(self, type_id: int) -> str:
+        """The decryptor to plan ``type_id`` with: for an invented item, the one its
+        whole-copy step was sized for, so the copies come out whole."""
+        return pinned_decryptor(self.rows.get(type_id))
+
+
+def pinned_decryptor(row: Row | None) -> str:
+    """``row``'s decryptor as a project item's choice; BEST when it isn't invented."""
+    if row is None or row.units_per_job is None or row.decryptor is None:
+        return BEST
+    return "none" if row.decryptor == NO_DECRYPTOR.name else row.decryptor
 
 
 def screen(row: Row, signals: MarketSignals | None, weekly: WeeklySettings) -> str | None:
@@ -112,18 +128,24 @@ def candidates(
             continue
         max_units = share * row.units_per_day * cycle_days
         hold_days = (row.lead_days or Decimal(0)) + cycle_days
+        # An invented item steps by whole copies, rounded to the nearest; others by the row.
+        step = row.units_per_job or row.quantity
+        scale = Decimal(step) / row.quantity
+        steps = max_units / step
         chosen.append(
             Candidate(
                 type_id=row.type_id,
-                units_per_step=row.quantity,
-                profit=row.profit,
+                units_per_step=step,
+                profit=row.profit * scale,
                 work={
-                    SlotKind.MANUFACTURING: (row.manufacturing_days or Decimal(0)) * DAY,
-                    SlotKind.REACTION: (row.reaction_days or Decimal(0)) * DAY,
-                    SlotKind.SCIENCE: (row.science_days or Decimal(0)) * DAY,
+                    SlotKind.MANUFACTURING: (row.manufacturing_days or Decimal(0)) * DAY * scale,
+                    SlotKind.REACTION: (row.reaction_days or Decimal(0)) * DAY * scale,
+                    SlotKind.SCIENCE: (row.science_days or Decimal(0)) * DAY * scale,
                 },
-                capital=capital_per_step(row.cost, hold_days, cycle_days),
-                max_steps=int(max_units / row.quantity),
+                capital=capital_per_step(row.cost * scale, hold_days, cycle_days),
+                max_steps=int(
+                    steps.to_integral_value(ROUND_HALF_UP) if row.units_per_job else steps
+                ),
             )
         )
         by_id[row.type_id] = row
@@ -185,7 +207,8 @@ def size_candidates(
             progress(i + 1, total)
             continue
         try:
-            planned = _plan(state, settings, [ProjectItem(c.type_id, units, BEST)])
+            item = ProjectItem(c.type_id, units, found.decryptor(c.type_id))
+            planned = _plan(state, settings, [item])
         except PlanError:
             planned = None
         if planned is not None and planned.profit_cash is not None and units:
@@ -272,7 +295,7 @@ class Suggestion:
 def project_items(allocation: Allocation, found: Candidates) -> list[ProjectItem]:
     by_id = {c.type_id: c for c in found.chosen}
     return [
-        ProjectItem(t, n * by_id[t].units_per_step, BEST)
+        ProjectItem(t, n * by_id[t].units_per_step, found.decryptor(t))
         for t, n in sorted(allocation.steps.items(), key=lambda kv: -by_id[kv[0]].profit * kv[1])
     ]
 
@@ -424,12 +447,26 @@ class Changes:
     schedule: PlanSchedule | None
     fits: bool
     problem: str = ""
+    # Items that aren't changed but whose units are rounded to whole invented copies.
+    rounded: tuple[int, ...] = ()
+
+    @property
+    def current(self) -> dict[int, int]:
+        """Item -> units per cycle in the standing plan now."""
+        return {i.type_id: i.units for i in self.standing.items}
 
     def items(self) -> list[ProjectItem]:
-        """The standing plan's items after the changes; decryptors chosen there are kept."""
+        """The standing plan's items after the changes. A decryptor chosen there is kept;
+        otherwise an invented item gets the one its whole copies were sized for."""
         decryptors = {i.type_id: i.decryptor for i in self.standing.items}
+        found = self.target.candidates
+
+        def decryptor(t: int) -> str:
+            chosen = decryptors.get(t, BEST)
+            return found.decryptor(t) if chosen == BEST else chosen
+
         return [
-            ProjectItem(t, n, decryptors.get(t, BEST))
+            ProjectItem(t, n, decryptor(t))
             for t, n in sorted(self.units.items(), key=lambda kv: -kv[1])
             if n > 0
         ]
@@ -458,10 +495,20 @@ def standing_changes(
     )
     units = {t: n * by_id[t].units_per_step for t, n in allocation.steps.items()}
     units |= {i.type_id: i.units for i in standing.items if i.type_id in unknown}
+    changed = {c.type_id for c in changes}
+    now = {i.type_id: i.units for i in standing.items}
+    # Under half a copy isn't rounded up to a whole one: it stays as it is, and dropping
+    # it is left to the changes.
+    for t in current:
+        if t not in changed and now[t] * 2 < by_id[t].units_per_step:
+            units[t] = now[t]
+    rounded = tuple(t for t in current if t not in changed and units.get(t) != now[t])
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     problem = ""
-    result = Changes(standing, target, allocation, changes, units, unknown, None, None, False)
+    result = Changes(
+        standing, target, allocation, changes, units, unknown, None, None, False, "", rounded
+    )
     items = result.items()
     if items:
         try:

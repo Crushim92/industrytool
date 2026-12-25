@@ -6,11 +6,20 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 
+from industrytool.catalog.planning import BEST
 from industrytool.catalog.settings import Settings
+from industrytool.engine.allocate import Allocation
 from industrytool.engine.schedule import SlotKind
 from industrytool.market.signals import MarketSignals
 from industrytool.web.state import Row, Sized
-from industrytool.web.weekly import candidates, limits, rescaled, screen, with_sizes
+from industrytool.web.weekly import (
+    candidates,
+    limits,
+    project_items,
+    rescaled,
+    screen,
+    with_sizes,
+)
 
 
 def row(type_id: int, **extra: object) -> Row:
@@ -36,6 +45,48 @@ def test_a_row_becomes_a_candidate() -> None:
     # Out for 3 days of building plus up to a 7-day cycle of selling: 2 batches at once.
     assert c.capital == 2000
     assert result.rows[1].name == "Item 1"
+
+
+def test_an_invented_item_steps_by_whole_copies() -> None:
+    settings = Settings()  # 5% market share, 7-day cycle
+    settings.weekly.min_profit_per_job = D(0)
+    # The row: 10 units cost 1000 and make 200; one invented copy makes 4.
+    invented = row(1, units_per_job=4, decryptor="Accelerant Decryptor")
+    (c,) = candidates([invented], settings).chosen
+    assert c.units_per_step == 4
+    assert c.profit == 80 and c.work[SlotKind.MANUFACTURING] == D("0.4") * 86400
+    assert c.capital == 800  # 400 a copy, 2 batches out at once
+    # The market takes 35 units: 8.75 copies, rounded to the nearest whole copy.
+    assert c.max_steps == 9
+    # Halves round up; under half a copy a cycle is none.
+    half = replace(invented, units_per_job=7, units_per_day=D(10))  # 3.5 units: half a copy
+    assert candidates([half], settings).chosen[0].max_steps == 1
+    assert candidates([replace(invented, units_per_day=D(5))], settings).chosen[0].max_steps == 0
+    # Not invented: whole row steps, rounded down as before.
+    assert candidates([row(2)], settings).chosen[0].max_steps == 3
+
+
+def test_an_invented_item_keeps_the_decryptor_its_copies_were_sized_for() -> None:
+    rows = [
+        row(1, units_per_job=4, decryptor="Accelerant Decryptor"),
+        row(2, units_per_job=10, decryptor="No decryptor"),
+        row(3),  # not invented
+    ]
+    settings = Settings()
+    settings.weekly.min_profit_per_job = D(0)
+    found = candidates(rows, settings)
+    assert [found.decryptor(t) for t in (1, 2, 3, 99)] == [
+        "Accelerant Decryptor",
+        "none",
+        BEST,
+        BEST,
+    ]
+    items = project_items(Allocation({1: 2, 2: 1, 3: 1}, D(0), {}, D(0)), found)
+    assert {i.type_id: (i.units, i.decryptor) for i in items} == {
+        1: (8, "Accelerant Decryptor"),
+        2: (10, "none"),
+        3: (10, BEST),
+    }
 
 
 def test_rows_left_out() -> None:

@@ -174,6 +174,12 @@ def age(timestamp: float | None) -> str:
 # -- filtering --------------------------------------------------------------------
 
 
+def _units_per_copy(state: AppState) -> dict[int, int]:
+    """Invented item -> units one invented copy makes (all its runs), from the item table."""
+    with state.lock:
+        return {r.type_id: r.units_per_job for r in state.results.rows if r.units_per_job}
+
+
 def _truthy(value: str | None) -> bool:
     return value in ("1", "on", "true", "yes")
 
@@ -812,6 +818,7 @@ def create_app(
                 if until > datetime.now(UTC).date()
             ),
             names=({t: info.item.name for t, info in static.types.items()} if static else {}),
+            per_copy=_units_per_copy(state),
             settings=state.settings,
         )
 
@@ -939,6 +946,7 @@ def create_app(
             this=this,
             last=last,
             planned=planned,
+            per_copy=_units_per_copy(state),
             other_made=other_made,
             leftovers=leftovers[:40],
             to_list=to_list,

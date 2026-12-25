@@ -13,7 +13,7 @@ back once, and items cut to nothing are dropped.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from industrytool.catalog.lines import Intermediates
@@ -38,6 +38,8 @@ class CheckedLine:
     schedule: PlanSchedule | None = None
     cut: Decimal = Decimal(1)  # share of the first sizes kept to fit
     problem: str = ""  # why it doesn't fit, if it doesn't
+    # Item -> decryptor to plan it with (invented items: the one its whole copies fit).
+    decryptors: dict[int, str] = field(default_factory=dict)
 
     @property
     def fits(self) -> bool:
@@ -45,7 +47,9 @@ class CheckedLine:
 
     def project(self, name: str) -> Project:
         """The line as a project: its items, always building its intermediates."""
-        items = [ProjectItem(t, n, BEST) for t, n in self.units.items() if n > 0]
+        items = [
+            ProjectItem(t, n, self.decryptors.get(t, BEST)) for t, n in self.units.items() if n > 0
+        ]
         return Project(
             0,
             name,
@@ -112,7 +116,9 @@ def suggest_lines(
     pool, units = line_candidates(found, line_settings, intermediates)
     lines = grow_lines(pool, LineRules(capital=isk))
     checked = tuple(
-        check_line(state, line_settings, line, {t: units[t] for t in line.items}, intermediates)
+        check_line(
+            state, line_settings, line, {t: units[t] for t in line.items}, intermediates, found
+        )
         for line in lines
     )
     return Suggestions(checked, found, isk, composites_only)
@@ -124,6 +130,7 @@ def check_line(
     line: Line,
     units: dict[int, int],
     intermediates: Intermediates,
+    found: Candidates | None = None,
 ) -> CheckedLine:
     """Plan and schedule ``line`` at ``units``; cut it back once if it doesn't fit."""
     types = state.static.types if state.static else {}
@@ -138,16 +145,20 @@ def check_line(
     bought = tuple(
         sorted({b for t in line.items for b in intermediates.bought_for(t)} - line.intermediates)
     )
+    step = {c.type_id: c.units_per_step for c in found.chosen} if found else {}
+    decryptors = {t: found.decryptor(t) for t in units} if found else {}
     kept = Decimal(1)
     current = dict(units)
     while True:
-        line_now = CheckedLine(line, current, reactions, components, bought)
+        line_now = CheckedLine(line, current, reactions, components, bought, decryptors=decryptors)
         checked, fitting = _check(state, settings, line_now)
         checked = replace(checked, cut=kept)
         if checked.fits or kept < 1 or fitting <= 0:
             return checked  # fits, or already cut once
         kept = fitting * MARGIN
-        current = {t: int(n * kept) for t, n in units.items() if int(n * kept) > 0}
+        # Cut in whole steps, so invented items keep using whole copies.
+        cut = {t: int(n // step.get(t, 1) * kept) * step.get(t, 1) for t, n in units.items()}
+        current = {t: n for t, n in cut.items() if n > 0}
         if not current:
             return checked
 
