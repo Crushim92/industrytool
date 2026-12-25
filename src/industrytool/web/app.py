@@ -835,6 +835,10 @@ def create_app(
                 state, state.settings, (i.type_id for i in project.items)
             )
         state.projects().save(project)
+        if changes.usual_record != state.settings.weekly.usual_units:
+            settings = state.settings.model_copy(deep=True)
+            settings.weekly.usual_units = changes.usual_record
+            state.save_settings(settings)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
     @app.post("/weekly/rotate")
@@ -846,6 +850,7 @@ def create_app(
             t: until for t, until in settings.weekly.benched.items() if until > today
         }
         settings.weekly.benched[type_id] = today + timedelta(weeks=settings.weekly.bench_weeks)
+        settings.weekly.usual_units.pop(type_id, None)
         standing = standing_project()
         if standing is not None:
             standing.items = [i for i in standing.items if i.type_id != type_id]
@@ -877,6 +882,7 @@ def create_app(
         store.save(project)
         settings = state.settings.model_copy(deep=True)
         settings.weekly.standing_project = project.project_id
+        settings.weekly.usual_units = {}
         state.save_settings(settings)
         return RedirectResponse(f"/plan?project={project.project_id}", status_code=303)
 
@@ -1472,6 +1478,8 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "standing_project": current.weekly.standing_project,
             "benched": current.weekly.benched,
             "week_marks": current.weekly.week_marks,
+            "usual_units": current.weekly.usual_units,
+            "normal_unsold_weeks": dec("weekly_normal_unsold_weeks", "1"),
             "bench_weeks": int(form.get("weekly_bench_weeks") or 4),
             "categories": form.getlist("weekly_categories"),
             "techs": form.getlist("weekly_techs"),

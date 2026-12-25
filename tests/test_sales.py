@@ -71,3 +71,14 @@ def test_own_sales() -> None:
     assert (twenty.listed, twenty.orders, twenty.undercut, twenty.sold) == (9, 2, 1, 2)
     assert 30 not in sales and sales[40] == OwnSales(in_hangars=1)
     assert OwnSales().average_price is None and OwnSales().weeks_unsold(D(0)) is None
+
+
+def test_surplus_is_unsold_stock_beyond_the_normal_weeks() -> None:
+
+    mine = OwnSales(listed=30, in_hangars=15)
+    # 20 a week, 1 week of it normal: 25 beyond.
+    assert mine.surplus(D(20), D(1)) == 25
+    assert mine.surplus(D(20), D(2)) == 5
+    assert mine.surplus(D(20), D(3)) == 0
+    assert mine.surplus(D("2.5"), D(1)) == 42  # a part unit of normal counts as a whole one
+    assert OwnSales().surplus(D(20), D(0)) == 0

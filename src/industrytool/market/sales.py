@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
 SOLD_DAYS = 7
@@ -34,6 +34,12 @@ class OwnSales:
     @property
     def average_price(self) -> Decimal | None:
         return self.sold_value / self.sold if self.sold else None
+
+    def surplus(self, units_per_week: Decimal, normal_weeks: Decimal) -> int:
+        """Listed and hangar units beyond ``normal_weeks`` of output: what the next
+        cycle can build less by."""
+        normal = (units_per_week * normal_weeks).to_integral_value(ROUND_CEILING)
+        return max(0, self.listed + self.in_hangars - int(normal))
 
     def weeks_unsold(self, units_per_week: Decimal) -> Decimal | None:
         """Listed and hangar units, in weeks of the plan's output."""

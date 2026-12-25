@@ -89,6 +89,13 @@ def test_an_invented_item_keeps_the_decryptor_its_copies_were_sized_for() -> Non
     }
 
 
+def test_unsold_stock_comes_off_what_the_market_takes() -> None:
+    settings = Settings()
+    # The market takes 35 units: 3 steps of 10; with 12 unsold, 23: 2 steps.
+    found = candidates([row(1), row(2)], settings, surplus={1: 12, 2: 99})
+    assert [c.max_steps for c in found.chosen] == [2, 0]
+
+
 def test_rows_left_out() -> None:
     settings = Settings(blacklist=[5])
     rows = [

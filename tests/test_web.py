@@ -1024,6 +1024,45 @@ def test_the_weekly_plan_invents_whole_copies(tmp_path: Path) -> None:
     assert "Also rounded" not in text(client.get("/weekly").text)
 
 
+def test_unsold_stock_is_built_less_until_it_sells(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    settings = state.settings.model_copy(deep=True)
+    settings.weekly.max_changes = 0  # cuts and their undoing aren't changes
+    state.save_settings(settings)
+    project_id = state.settings.weekly.standing_project
+
+    def units() -> dict[int, int]:
+        return {i.type_id: i.units for i in state.projects().get(project_id).items}
+
+    assert units()[fx.MOD_T2] == 20  # 2 copies of 10 a week
+
+    # 32 Damage Control IIs in a hangar: 20 of them are the normal week, 12 more.
+    state.character_store().save(1, "Pilot", "o", [], "r")
+    state.snapshot_store().save("character", 1, "assets", [
+        {"item_id": 5, "location_id": fx.JITA_STATION, "location_flag": "Hangar",
+         "type_id": fx.MOD_T2, "quantity": 32, "is_singleton": False}], 1, read_by=1)  # fmt: skip
+    page = text(client.get("/weekly").text)
+    assert "Built less this week for unsold stock" in page
+    assert "Damage Control II 20 → 10 (12 unsold)" in page
+    client.post("/weekly/apply")
+    assert units()[fx.MOD_T2] == 10
+    assert state.settings.weekly.usual_units == {fx.MOD_T2: 20}
+    # Still unsold next week: still built less, at the usual size's normal; nothing to apply.
+    page = text(client.get("/weekly").text)
+    assert "Damage Control II 20 → 10 (12 unsold)" in page
+    assert "Apply these changes" not in page
+
+    # Sold: back to the usual size.
+    state.snapshot_store().save("character", 1, "assets", [], 1, read_by=1)
+    page = text(client.get("/weekly").text)
+    assert "Back to the usual size, as the unsold stock has sold: Damage Control II 20" in page
+    client.post("/weekly/apply")
+    assert units()[fx.MOD_T2] == 20
+    assert state.settings.weekly.usual_units == {}
+
+
 def test_a_project_always_builds_its_listed_inputs(tmp_path: Path) -> None:
     """A project's always-build list beats the settings' Always buy, for that project only."""
     from industrytool.catalog.planning import ProjectItem

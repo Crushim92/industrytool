@@ -135,7 +135,8 @@
     <label title="Of the last 30 days">Traded at least, days <input type="number" name="weekly_min_days_traded" min="0" max="30" value="{{ settings.weekly.min_days_traded }}"></label>
     <label title="Last 7 days' sales as a share of the 30-day average: below this, demand is falling">Recent sales at least, % of average <input name="weekly_min_trend_pct" class="short" value="{{ (settings.weekly.min_trend * 100) | round(1) }}"></label>
     <label title="Profit from one manufacturing job of an invented item (one copy's runs): keeps out items that need many installs for little profit">Profit per job at least <input name="weekly_min_profit_per_job" value="{{ '{:.0f}'.format(settings.weekly.min_profit_per_job) }}"></label>
-    <label title="How long an item rotated out of the standing plan stays out of suggestions">Rotated-out items stay out, weeks <input type="number" name="weekly_bench_weeks" min="1" max="52" value="{{ settings.weekly.bench_weeks }}"></label>
+    <label title="How long an item rotated out of your weekly plan stays out of suggestions">Rotated-out items stay out, weeks <input type="number" name="weekly_bench_weeks" min="1" max="52" value="{{ settings.weekly.bench_weeks }}"></label>
+    <label title="Unsold output that's normal, in weeks of an item's output (last week's batch still selling). Only unsold stock above this is built less next week.">Normal unsold, weeks <input name="weekly_normal_unsold_weeks" class="short" value="{{ settings.weekly.normal_unsold_weeks }}"></label>
     <label title="Build the T2 components and the composites; buy the reaction products below them and fuel blocks. Far fewer reactions to run, for a little less profit."><input type="checkbox" name="weekly_buy_intermediates" {{ 'checked' if settings.weekly.buy_intermediates }}> Buy intermediate materials (build components and composites)</label>
   </section>
 

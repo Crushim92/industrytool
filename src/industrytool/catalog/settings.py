@@ -127,6 +127,12 @@ class WeeklySettings(_Model):
     benched: dict[int, date] = {}
     # When "Week done" was pressed, oldest first (the Week page; the last few kept).
     week_marks: list[datetime] = []
+    # Unsold output that's normal, in weeks of an item's output: last week's batch still
+    # selling. Only stock above this is built less next cycle.
+    normal_unsold_weeks: Decimal = Field(default=Decimal(1), ge=0, le=52)
+    # Standing plan items built less this cycle for unsold stock: type id -> usual units
+    # per cycle, which they go back to once the stock sells.
+    usual_units: dict[int, int] = {}
 
     def is_benched(self, type_id: int, today: date) -> bool:
         until = self.benched.get(type_id)

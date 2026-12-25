@@ -92,11 +92,14 @@ def candidates(
     settings: Settings,
     market: Mapping[int, MarketSignals] | None = None,
     today: date | None = None,
+    surplus: Mapping[int, int] | None = None,
 ) -> Candidates:
     """Allocator candidates from ``rows``. With ``market``, the market screen applies.
 
-    Items rotated out (benched) until after ``today`` are left out.
+    Items rotated out (benched) until after ``today`` are left out. ``surplus``
+    (item -> your unsold units beyond the normal) comes off what the market takes.
     """
+    surplus = surplus or {}
     today = today or datetime.now(UTC).date()
     cycle_days = settings.slots.cycle_days
     share = settings.market.market_share
@@ -126,7 +129,9 @@ def candidates(
             continue
         if None in (row.manufacturing_days, row.reaction_days, row.science_days, row.lead_days):
             continue
-        max_units = share * row.units_per_day * cycle_days
+        max_units = max(
+            Decimal(0), share * row.units_per_day * cycle_days - surplus.get(row.type_id, 0)
+        )
         hold_days = (row.lead_days or Decimal(0)) + cycle_days
         # An invented item steps by whole copies, rounded to the nearest; others by the row.
         step = row.units_per_job or row.quantity
@@ -301,15 +306,20 @@ def project_items(allocation: Allocation, found: Candidates) -> list[ProjectItem
 
 
 def suggest(
-    state: AppState, settings: Settings, rows: Iterable[Row], standing: Project | None = None
+    state: AppState,
+    settings: Settings,
+    rows: Iterable[Row],
+    standing: Project | None = None,
+    surplus: Mapping[int, int] | None = None,
 ) -> Suggestion:
     """Allocate, then check with the planner and scheduler, cutting until it fits.
 
     With a ``standing`` plan, items whose components and composites it already
     builds rank higher, so changes keep the same reactions and components running.
+    ``surplus`` (your unsold units beyond the normal) comes off each item's market.
     """
     rows = list(rows)
-    found = candidates(rows, settings, state.market_signals(settings, rows))
+    found = candidates(rows, settings, state.market_signals(settings, rows), surplus=surplus)
     if sizes_current(state):
         found = with_sizes(found, state.weekly_sizes, settings)
     prefer = fit_preference(state, settings, found, standing) if standing else None
@@ -449,11 +459,18 @@ class Changes:
     problem: str = ""
     # Items that aren't changed but whose units are rounded to whole invented copies.
     rounded: tuple[int, ...] = ()
+    # Item -> units per cycle at its usual size (this cycle's may be cut for unsold stock).
+    usual: dict[int, int] = field(default_factory=dict)
+    # Items built less this cycle for unsold stock: item -> unsold units beyond the normal.
+    cuts: dict[int, int] = field(default_factory=dict)
+    restored: tuple[int, ...] = ()  # items back to their usual size: their stock sold
+    usual_record: dict[int, int] = field(default_factory=dict)  # settings.weekly.usual_units
+    pending: bool = False  # applying would change the standing plan
 
     @property
     def current(self) -> dict[int, int]:
-        """Item -> units per cycle in the standing plan now."""
-        return {i.type_id: i.units for i in self.standing.items}
+        """Item -> units per cycle at its usual size now."""
+        return self.usual
 
     def items(self) -> list[ProjectItem]:
         """The standing plan's items after the changes. A decryptor chosen there is kept;
@@ -472,20 +489,63 @@ class Changes:
         ]
 
 
+def usual_items(settings: Settings, standing: Project) -> list[ProjectItem]:
+    """The standing plan's items at their usual size: this cycle's may be cut for
+    unsold stock, or left out of the project until it sells (settings.weekly.usual_units)."""
+    usual = settings.weekly.usual_units
+    items = [replace(i, units=usual.get(i.type_id, i.units)) for i in standing.items]
+    have = {i.type_id for i in items}
+    return items + [ProjectItem(t, n) for t, n in sorted(usual.items()) if t not in have and n > 0]
+
+
+def surpluses(state: AppState, settings: Settings, items: Iterable[ProjectItem]) -> dict[int, int]:
+    """Item -> your unsold units (listed and in hangars) beyond the normal weeks of its
+    output; empty when no character is logged in."""
+    items = list(items)
+    sales = state.own_sales(settings, {i.type_id for i in items})
+    if sales is None:
+        return {}
+    per_week = 7 / settings.slots.cycle_days
+    normal = settings.weekly.normal_unsold_weeks
+    out: dict[int, int] = {}
+    for i in items:
+        mine = sales.get(i.type_id)
+        n = mine.surplus(Decimal(i.units) * per_week, normal) if mine else 0
+        if n:
+            out[i.type_id] = n
+    return out
+
+
+def _steps(units: int, step: int) -> int:
+    """Whole steps nearest ``units`` (halves up)."""
+    return int((Decimal(units) / step).to_integral_value(ROUND_HALF_UP))
+
+
 def standing_changes(
     state: AppState, settings: Settings, rows: Iterable[Row], standing: Project
 ) -> Changes:
-    """At most ``max_changes`` changes to ``standing``, towards the best plan from scratch."""
+    """At most ``max_changes`` changes to ``standing``, towards the best plan from scratch.
+
+    Besides those: items with unsold stock beyond the normal are built less this
+    cycle (by the surplus, in whole copies) and go back to their usual size once it
+    sells; and items with part of an invented copy are rounded to whole copies.
+    """
     rows = list(rows)
-    target = suggest(state, settings, rows, standing)
+    usual_list = usual_items(settings, standing)
+    usual = {i.type_id: i.units for i in usual_list}
+    surplus = surpluses(state, settings, usual_list)
+    target = suggest(state, settings, rows, standing, surplus)
     found = target.candidates
     by_id = {c.type_id: c for c in found.chosen}
+    step = {t: c.units_per_step for t, c in by_id.items()}
+    cut_to = {t: max(0, usual[t] - n) for t, n in surplus.items() if t in by_id}
     current = {
-        i.type_id: max(1, round(i.units / by_id[i.type_id].units_per_step))
-        for i in standing.items
-        if i.type_id in by_id
+        t: _steps(cut_to[t], step[t]) if t in cut_to else max(1, _steps(u, step[t]))
+        for t, u in usual.items()
+        if t in by_id
     }
-    unknown = tuple(i.type_id for i in standing.items if i.type_id not in by_id)
+    current = {t: n for t, n in current.items() if n > 0}
+    unknown = tuple(t for t in usual if t not in by_id)
     allocation, changes = limited_changes(
         current,
         target.allocation.steps,
@@ -493,22 +553,51 @@ def standing_changes(
         limits(settings),
         settings.weekly.max_changes,
     )
-    units = {t: n * by_id[t].units_per_step for t, n in allocation.steps.items()}
-    units |= {i.type_id: i.units for i in standing.items if i.type_id in unknown}
+    units = {t: n * step[t] for t, n in allocation.steps.items()}
+    units |= {t: usual[t] for t in unknown}
     changed = {c.type_id for c in changes}
-    now = {i.type_id: i.units for i in standing.items}
     # Under half a copy isn't rounded up to a whole one: it stays as it is, and dropping
     # it is left to the changes.
-    for t in current:
-        if t not in changed and now[t] * 2 < by_id[t].units_per_step:
-            units[t] = now[t]
-    rounded = tuple(t for t in current if t not in changed and units.get(t) != now[t])
+    for t in usual:
+        if t in by_id and t not in changed and t not in cut_to and usual[t] * 2 < step[t]:
+            units[t] = usual[t]
+    cuts = {t: surplus[t] for t in cut_to if t not in changed}
+    usual_record = {t: max(1, _steps(usual[t], step[t])) * step[t] for t in cuts}
+    restored = tuple(
+        t for t in settings.weekly.usual_units if t in usual and t not in cuts and t not in changed
+    )
+    rounded = tuple(
+        t
+        for t in usual
+        if t in by_id
+        and t not in changed
+        and t not in cuts
+        and t not in restored
+        and units.get(t) != usual[t]
+    )
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     problem = ""
     result = Changes(
-        standing, target, allocation, changes, units, unknown, None, None, False, "", rounded
+        standing,
+        target,
+        allocation,
+        changes,
+        units,
+        unknown,
+        None,
+        None,
+        False,
+        "",
+        rounded,
+        usual,
+        cuts,
+        restored,
+        usual_record,
     )
+    now = sorted((i.type_id, i.units, i.decryptor) for i in standing.items)
+    after = sorted((i.type_id, i.units, i.decryptor) for i in result.items())
+    result = replace(result, pending=now != after or usual_record != settings.weekly.usual_units)
     items = result.items()
     if items:
         try:
@@ -536,13 +625,15 @@ class ItemHealth:
     # Your own orders, sales and hangars: None when no character is logged in.
     sales: OwnSales | None = None
     weeks_unsold: Decimal | None = None
+    surplus: int | None = None  # unsold units beyond the normal weeks of output
 
 
 def standing_health(
     state: AppState, settings: Settings, rows: Iterable[Row], standing: Project
 ) -> list[ItemHealth]:
-    """Each standing item's market health, worst first."""
-    wanted = {i.type_id for i in standing.items}
+    """Each standing item's market health, worst first, at its usual size."""
+    items = usual_items(settings, standing)
+    wanted = {i.type_id for i in items}
     rows = [r for r in rows if r.type_id in wanted]
     signals = state.market_signals(settings, rows)
     sizes = state.weekly_sizes if sizes_current(state) else {}
@@ -550,11 +641,13 @@ def standing_health(
     sales = state.own_sales(settings, wanted)
     order = {Status.ROTATE: 0, Status.WATCH: 1, Status.OK: 2}
     out = []
-    for item in standing.items:
+    normal = settings.weekly.normal_unsold_weeks
+    for item in items:
         sig = signals.get(item.type_id)
         size = sizes.get(item.type_id)
         mine = None if sales is None else sales.get(item.type_id, OwnSales())
-        unsold = mine.weeks_unsold(Decimal(item.units) * 7 / cycle) if mine else None
+        per_week = Decimal(item.units) * 7 / cycle
+        unsold = mine.weeks_unsold(per_week) if mine else None
         out.append(
             ItemHealth(
                 item.type_id,
@@ -564,6 +657,7 @@ def standing_health(
                 Decimal(item.units) / (sig.units_per_day * cycle) if sig else None,
                 mine,
                 unsold,
+                mine.surplus(per_week, normal) if mine else None,
             )
         )
     return sorted(out, key=lambda h: (order[h.health.status], -h.units))
