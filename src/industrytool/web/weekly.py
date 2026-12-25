@@ -482,10 +482,42 @@ def _checked(
                 found = rescaled(found, scale)
                 allocation = allocate(found.chosen, lim, prefer)
                 continue
-        allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
+        if schedule is None:  # too many jobs: every item gives up its share
+            allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
+            continue
+        lim = tightened(lim, allocation, schedule, settings)
+        allocation = allocate(found.chosen, lim, prefer)
     if best is not None:
         return best
     return Suggestion(allocation, found, planned, schedule, MAX_ROUNDS, False, problem)
+
+
+def tightened(
+    lim: Limits, allocation: Allocation, schedule: PlanSchedule, settings: Settings
+) -> Limits:
+    """``lim`` with what the checked plan ran over cut to the share of it that fits.
+
+    Each limit is set from what the allocation used of it, so picking again drops
+    the weakest items. Cutting every item instead rounds each down: an item of one
+    whole copy goes, however profitable, and what it used is never filled again.
+    """
+    steady = schedule.steady
+    out = lim
+    capital = settings.weekly.capital
+    if schedule.peak_capital > capital and allocation.capital:
+        cap = allocation.capital * capital / schedule.peak_capital * MARGIN
+        item_cap = lim.capital * lim.max_item_share
+        out = replace(out, capital=cap, max_item_share=min(Decimal(1), item_cap / cap))
+    shares = {k: 1 / load for k, load in steady.load.items() if load > 1}
+    if not shares and not steady.keeps_up:  # falling behind: every kind it uses
+        shares = {k: Decimal("0.9") for k in allocation.work}
+    if shares:
+        slots = dict(out.slots)
+        for kind, share in shares.items():
+            used = allocation.work.get(kind, Decimal(0)) / lim.cycle
+            slots[kind] = min(Decimal(slots.get(kind, 0)), used * share * MARGIN)
+        out = replace(out, slots=slots)
+    return out
 
 
 def _profit(suggestion: Suggestion) -> Decimal:

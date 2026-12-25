@@ -291,3 +291,40 @@ def test_each_decryptor_is_an_option_and_the_best_for_the_limits_is_picked() -> 
     # Manufacturing started whenever a slot frees: the most profit per unit wins.
     settings.slots.manufacturing_login_days = D(0)
     assert pick_variants(found, limits(settings)).decryptor(1) == "none"
+
+
+def test_a_plan_over_a_limit_is_picked_again_under_a_tighter_one() -> None:
+    from types import SimpleNamespace
+
+    from industrytool.engine.allocate import Candidate, Limits, allocate, shrink
+    from industrytool.web.weekly import MARGIN, tightened
+
+    week = D(7 * 86400)
+    m = SlotKind.MANUFACTURING
+    # One copy of a ship worth 1000, and many small items at 10 each.
+    ship = Candidate(1, 1, D(1000), {m: D(86400)}, D(100), 1)
+    small = Candidate(2, 1, D(10), {m: D(3600)}, D(10), 1000)
+    lim = Limits({m: 10}, week, D(1000), D(1))
+    allocation = allocate([ship, small], lim)
+    assert allocation.steps == {1: 1, 2: 90}
+    # The real check finds the ISK 4% over the limit.
+    settings = Settings()
+    settings.weekly.capital = D(1000)
+    checked = SimpleNamespace(
+        peak_capital=D(1040), steady=SimpleNamespace(load={m: D("0.5")}, keeps_up=True)
+    )
+    # Cutting every item by the overrun rounds the one-copy ship away.
+    assert 1 not in shrink(allocation, [ship, small], D(1000) / 1040 * MARGIN, lim).steps
+    # A tighter ISK limit, picked again: the small items give way and the ship stays.
+    tight = tightened(lim, allocation, checked, settings)  # type: ignore[arg-type]
+    assert tight.capital == D(1000) * D(1000) / 1040 * MARGIN
+    assert tight.max_item_share == 1  # the cap per item can't pass the whole
+    again = allocate([ship, small], tight)
+    assert again.steps[1] == 1 and again.capital <= tight.capital
+    # Slots over: only that kind is cut, to the share that fits of what was used.
+    over = SimpleNamespace(
+        peak_capital=D(500), steady=SimpleNamespace(load={m: D(2)}, keeps_up=True)
+    )
+    tight = tightened(lim, allocation, over, settings)  # type: ignore[arg-type]
+    assert tight.capital == lim.capital
+    assert tight.slots[m] == allocation.work[m] / week / 2 * MARGIN

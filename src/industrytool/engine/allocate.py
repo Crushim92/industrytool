@@ -49,7 +49,7 @@ class Candidate:
 
 @dataclass(frozen=True)
 class Limits:
-    slots: Mapping[SlotKind, int]
+    slots: Mapping[SlotKind, int | Decimal]  # a cut can leave part of a slot
     cycle: Decimal  # seconds
     capital: Decimal  # ISK tied up at most
     max_item_share: Decimal = Decimal(1)  # of the capital, per item
