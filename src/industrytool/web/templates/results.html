@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Results · The Black Book{% endblock %}
+{% macro period(p) %}{{ p.since.strftime('%a %d %b %H:%M') }} to {{ p.until.strftime('%a %d %b %H:%M') }} UTC{% endmacro %}
+{% macro signed(value) %}<span class="{{ 'pos' if value > 0 else 'neg' if value < 0 }}">{{ value | isk(0) }}</span>{% endmacro %}
+{% block body %}
+<section class="panel">
+  <h2>Results</h2>
+  {% if not characters and not page.transactions %}
+    <p>Log characters in on the <a href="/characters">Characters</a> page to see what their wallets say you made.</p>
+  {% else %}
+  <div class="muted">What your characters' wallets say you made each week{% if settings.weekly.week_marks %}, in the same weeks as the <a href="/week">This week</a> page{% else %} (7-day weeks until you first press Week done on <a href="/week">This week</a>){% endif %}.
+    Wallets as of {{ read_at | age }}
+    <form method="post" action="/results/refresh" class="inline" style="margin-left: 12px">
+      <button class="small secondary" {{ 'disabled' if jobs.characters.running }} title="Read your characters' wallets, jobs and assets from EVE again">Read again</button>
+    </form></div>
+  {% if not page.transactions %}
+    <p class="muted">No wallet history stored yet: it is read with the rest of your characters' data, every hour while the app runs.</p>
+  {% endif %}
+  <div class="scroll"><table class="compact">
+    <tr><th>Week</th><th class="num">Sales</th><th class="num" title="Everything bought on the market">Purchases</th>
+      <th class="num">Broker fees</th><th class="num">Sales tax</th>
+      <th class="num" title="Job installation costs and their tax, and reprocessing tax">Job fees</th>
+      <th class="num" title="Courier rewards, collateral and contract fees: positive is ISK in">Contracts</th>
+      <th class="num" title="Sales less purchases, fees and taxes, with contracts">Net</th>
+      <th class="num" title="Bounties, transfers and the rest: not in the net">Other</th></tr>
+    {% for w in page.weeks %}
+      <tr class="{{ 'active' if loop.index0 == page.chosen }}">
+        <td>{% if loop.index0 == page.chosen %}<b>{{ period(w.period) }}</b>{% else %}<a href="/results?week={{ loop.index0 }}">{{ period(w.period) }}</a>{% endif %}{% if loop.first %} (so far){% endif %}</td>
+        <td class="num">{{ w.sales | isk(0) }}</td>
+        <td class="num">{{ w.purchases | isk(0) }}</td>
+        <td class="num">{{ w.broker_fees | isk(0) }}</td>
+        <td class="num">{{ w.sales_tax | isk(0) }}</td>
+        <td class="num">{{ w.job_fees | isk(0) }}</td>
+        <td class="num">{{ signed(w.contracts) }}</td>
+        <td class="num"><b>{{ signed(w.net) }}</b></td>
+        <td class="num muted">{{ w.other | isk(0) }}</td></tr>
+    {% endfor %}
+    {% if page.weeks | length > 1 %}
+      <tr class="total"><td>All {{ page.weeks | length }} weeks</td>
+        <td class="num">{{ page.weeks | sum(attribute='sales') | isk(0) }}</td>
+        <td class="num">{{ page.weeks | sum(attribute='purchases') | isk(0) }}</td>
+        <td class="num">{{ page.weeks | sum(attribute='broker_fees') | isk(0) }}</td>
+        <td class="num">{{ page.weeks | sum(attribute='sales_tax') | isk(0) }}</td>
+        <td class="num">{{ page.weeks | sum(attribute='job_fees') | isk(0) }}</td>
+        <td class="num">{{ signed(page.weeks | sum(attribute='contracts')) }}</td>
+        <td class="num">{{ signed(page.weeks | sum(attribute='net')) }}</td>
+        <td class="num muted">{{ page.weeks | sum(attribute='other') | isk(0) }}</td></tr>
+    {% endif %}
+  </table></div>
+  <p class="muted">Materials are bought in bulk for many items and weeks at once, so purchases can't be matched to the items sold:
+    they are one total, and a week that restocks shows a loss that later sales make up. Judge the net over several weeks.
+    Purchases are every market purchase, including any not for industry. Corporation wallets aren't counted.
+    EVE keeps 30 days of wallet; older weeks are what the app stored while it ran.</p>
+  {% set week = page.week %}
+  {% if week and week.other_kinds %}
+    <details><summary class="muted">Other ISK, {{ period(week.period) }}</summary>
+      <table class="compact">
+        {% for kind, amount in week.other_kinds | dictsort %}<tr><td>{{ kind | replace('_', ' ') }}</td><td class="num">{{ signed(amount) }}</td></tr>{% endfor %}
+      </table>
+    </details>
+  {% endif %}
+  {% endif %}
+</section>
+{% if page.week and (page.items or standing) %}
+{% set week = page.week %}
+<section class="panel">
+  <h2>Items sold, {{ period(week.period) }}</h2>
+  {% if standing %}
+    <p class="muted">Against your weekly plan, <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a>: its forecasts are for the
+      {{ '{:.1f}'.format(week.period.days) }} days of this week, at each item's usual size. Prices are before tax and broker fees.</p>
+  {% else %}
+    <p class="muted">No weekly plan to compare against: make one on the <a href="/weekly">Weekly plan</a> page.</p>
+  {% endif %}
+  <div class="scroll"><table class="compact">
+    <tr><th>Item</th><th class="num">Units sold</th><th class="num" title="What the plan builds in this many days">Forecast units</th>
+      <th class="num">Revenue</th><th class="num">Your average price</th><th class="num" title="Red if you sold for less on average, green if for more">Plan's price</th>
+      <th class="num" title="Profit on the units sold, at your average price but the plan's costs (what each unit cost isn't in the wallet)">Est. profit</th>
+      <th class="num" title="The plan's profit for this many days">Forecast profit</th></tr>
+    {% for r in page.items %}
+      <tr><td>{{ names.get(r.type_id, r.type_id) }}{% if not r.forecast %} <span class="muted">(not in the plan)</span>{% endif %}</td>
+        <td class="num {{ 'warn' if r.forecast_units and (r.sold.units if r.sold else 0) < r.forecast_units / 2 }}">{{ '{:,}'.format(r.sold.units) if r.sold else 0 }}</td>
+        <td class="num">{{ r.forecast_units | isk(0) }}</td>
+        <td class="num">{{ r.sold.revenue | isk(0) if r.sold }}</td>
+        <td class="num">{{ r.sold.average_price | isk if r.sold }}</td>
+        <td class="num {{ 'neg' if r.price_gap is not none and r.price_gap < 0 else 'pos' if r.price_gap }}">{{ r.forecast.price | isk if r.forecast }}</td>
+        <td class="num">{{ signed(r.estimated_profit) if r.estimated_profit is not none }}</td>
+        <td class="num">{{ r.forecast_profit | isk(0) }}</td></tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">Nothing sold this week.</td></tr>
+    {% endfor %}
+    {% if page.items %}
+      <tr class="total"><td>Total</td><td></td><td></td>
+        <td class="num">{{ page.items | selectattr('sold') | map(attribute='sold') | sum(attribute='revenue') | isk(0) }}</td>
+        <td></td><td></td>
+        <td class="num">{{ page.items | rejectattr('estimated_profit', 'none') | sum(attribute='estimated_profit') | isk(0) }}</td>
+        <td class="num">{{ page.items | rejectattr('forecast_profit', 'none') | sum(attribute='forecast_profit') | isk(0) }}</td></tr>
+    {% endif %}
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

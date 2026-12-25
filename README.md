@@ -15,12 +15,15 @@ Then it plans builds from your stockpiles.
 - **Weekly plan:** suggests a weekly operation that fits your ISK and job slots, and shows how
   each item's market (and your own sales) is doing, so items can be rotated out.
 - **Daily jobs:** what to start on each day of the week once the operation is running.
+- **Results:** what your characters' wallets say you made each week (sales, purchases, broker
+  fees, sales tax, job fees, contracts, net), and each item's sales against the weekly plan's
+  forecast. Needs a character login; the history grows beyond EVE's 30 days while the app runs.
 - **Product lines:** groups of items that share components and reactions.
 - **Projects:** pick items and units. It pools shared components, uses stock first, and lists the
   build order, invention attempts, a buy list (Multibuy format) and a haul list per facility.
 - **Stock:** paste a hangar per facility, or take it from your characters' hangars in EVE.
 - **Characters:** optional EVE login, read only, for jobs, orders, assets, skills, blueprints and
-  wallet transactions, of the characters and their corporations.
+  wallets, of the characters and their corporations.
 
 It runs on your own machine (127.0.0.1). Without an EVE login, skills, slots, facilities and
 blueprint ME/TE are entered on the Settings page.
@@ -69,7 +72,7 @@ Data is stored in `data/`, and your config in `config/config.yaml`. Neither is c
 ## Character login (optional)
 
 Logging characters in lets the app read their industry jobs, market orders, assets, skills,
-blueprints and wallet transactions, and their corporation's where their roles allow. It only
+blueprints and wallet transactions and journal, and their corporation's where their roles allow. It only
 reads; it can't change anything in the game.
 
 1. At https://developers.eveonline.com/ go to **Applications**, then **Create New Application**.
@@ -100,7 +103,8 @@ Characters page shows who can read what.
 Logins are kept in the local database (`data/`, readable only by your user) and used only to
 call EVE's servers. Characters are read every hour while the app runs. To cut the app off,
 remove the character on the Characters page and revoke it at
-https://community.eveonline.com/support/third-party-applications/.
+https://community.eveonline.com/support/third-party-applications/. Wallet history already
+stored for the Results page stays when a character is removed.
 
 ## Command line
 

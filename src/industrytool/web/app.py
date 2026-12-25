@@ -71,7 +71,7 @@ from industrytool.esi.sso import (
 from industrytool.market.sales import undercut_orders
 from industrytool.stock.jobs import on_the_way, week_report
 from industrytool.store.project_store import Project, ProjectStore
-from industrytool.web import lines, weekly
+from industrytool.web import lines, results, weekly
 from industrytool.web.state import AppState, Row
 
 HERE = Path(__file__).parent
@@ -1002,6 +1002,36 @@ def create_app(
         settings.weekly.week_marks = [*settings.weekly.week_marks, datetime.now(UTC)][-8:]
         state.save_settings(settings)
         return RedirectResponse("/week", status_code=303)
+
+    # -- results: real profit and loss -------------------------------------------------
+
+    @app.get("/results", response_class=HTMLResponse)
+    def results_view(request: Request, week: int = 0) -> HTMLResponse:
+        """What the wallets say you made each week, against the weekly plan."""
+        settings = state.settings
+        page = results.results(state, settings, standing_project(), datetime.now(UTC), week)
+        read = [
+            s.fetched_at
+            for s in state.snapshot_store().list()
+            if s.dataset in ("transactions", "journal") and s.kind == CHARACTER and s.fetched_at
+        ]
+        static = state.static
+        return render(
+            request,
+            "results.html",
+            page=page,
+            standing=standing_project(),
+            characters=bool(state.character_store().list()),
+            read_at=min(read) if read else None,
+            names=({t: info.item.name for t, info in static.types.items()} if static else {}),
+            settings=settings,
+        )
+
+    @app.post("/results/refresh")
+    def results_refresh() -> Response:
+        """Read the characters' wallets (and everything else) again now."""
+        state.start_character_check()
+        return RedirectResponse("/results", status_code=303)
 
     @app.get("/routine", response_class=HTMLResponse)
     def routine_view(request: Request, project: int = 0) -> HTMLResponse:

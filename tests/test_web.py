@@ -17,6 +17,7 @@ from industrytool.catalog.planning import MAX_UNITS, PlannedProject
 from industrytool.catalog.settings import MAX_RUNS, PriceSide, Settings
 from industrytool.config import Config, EsiConfig, StorageConfig
 from industrytool.sde.importer import ReleaseInfo, build_database
+from industrytool.web import results
 from industrytool.web.app import create_app, filter_rows, request_refusal
 from industrytool.web.state import Row
 from tests import sde_fixture as fx
@@ -1387,3 +1388,70 @@ def test_characters_are_read_regularly(tmp_path: Path) -> None:
     waits.clear()
     state._read_characters_regularly()
     assert waits[:3] == [60, 3540, 60] and len(started) == 2
+
+
+def test_results_page(tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from industrytool.market import ledger
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    assert "Log characters in" in text(client.get("/results").text)
+    assert 'href="/results"' in client.get("/week").text  # in the nav
+
+    client.post("/weekly/send")
+    state.character_store().save(1, "Pilot", "o", [], "r")
+    page = text(client.get("/results").text)
+    assert "No wallet history stored yet" in page
+    assert "Damage Control II" in page and "Nothing sold" not in page  # plan items listed
+
+    # Wallet reads, as the character check stores them.
+    now = datetime.now(UTC)
+
+    def at(days: float) -> str:
+        return (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    snapshots = state.snapshot_store()
+    snapshots.save("character", 1, "transactions", [
+        {"transaction_id": 1, "date": at(1), "type_id": fx.MOD_T2, "quantity": 3,
+         "unit_price": 1_234_567.5, "is_buy": False, "location_id": fx.JITA_STATION},
+        {"transaction_id": 2, "date": at(2), "type_id": 34, "quantity": 1000,
+         "unit_price": 5.0, "is_buy": True, "location_id": fx.JITA_STATION},
+        {"transaction_id": 3, "date": at(10), "type_id": fx.MOD_T2, "quantity": 1,
+         "unit_price": 1_000_000.0, "is_buy": False, "location_id": fx.JITA_STATION},
+    ], 3, read_by=1)  # fmt: skip
+    snapshots.save("character", 1, "journal", [
+        {"id": 1, "date": at(1), "ref_type": "transaction_tax", "amount": -100_000.0},
+        {"id": 2, "date": at(1), "ref_type": "brokers_fee", "amount": -50_000.0},
+        {"id": 3, "date": at(1), "ref_type": "manufacturing", "amount": -25_000.0},
+        {"id": 4, "date": at(1), "ref_type": "bounty_prizes", "amount": 9_000.0},
+    ], 4, read_by=1)  # fmt: skip
+    assert state.record_wallets() == 7
+    assert state.record_wallets() == 0
+
+    page = text(client.get("/results").text)
+    # Sales 3,703,702.50 (full figures), purchases 5,000, fees; net leaves out the bounty.
+    net = 3_703_702 - 5_000 - 50_000 - 100_000 - 25_000
+    assert f"(so far) 3,703,702 5,000 50,000 100,000 25,000 0 {net:,} 9,000" in page
+    assert "All 2 weeks" in page
+    assert "bounty prizes 9,000" in page
+    row = page.split("Items sold")[1].split("Damage Control II")[1]
+    assert row.startswith(" 3 ")  # units sold
+    assert "1,234,567.50" in row  # your average price
+    forecasts = results.forecasts(
+        state.settings,
+        state.projects().get(state.settings.weekly.standing_project),
+        state.results.rows,
+        {},
+    )
+    assert fx.MOD_T2 in forecasts and forecasts[fx.MOD_T2].units_per_week > 0
+    assert ledger.category("transaction_tax") == "sales_tax"
+
+    # The older week, chosen by its link.
+    older = text(client.get("/results?week=1").text).split("Items sold")[1]
+    assert "Damage Control II 1 " in older
+    assert client.get("/results?week=99").status_code == 200
+
+    r = client.post("/results/refresh", follow_redirects=False)
+    assert r.headers["location"] == "/results"
