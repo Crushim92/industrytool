@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Weekly plan · The Black Book{% endblock %}
+{% block title %}Build plan · The Black Book{% endblock %}
 {% from "_copies.html" import copies %}
 {% block body %}
 {% set per = settings.slots.cycle_days | cycle %}
 <section class="panel">
-  <h2>Weekly plan</h2>
+  <h2>Build plan</h2>
   {%- set s = settings.slots %}{% set w = settings.weekly %}
   <p class="muted">{{ s.manufacturing }} manufacturing, {{ s.reaction }} reaction and {{ s.science }} copy &amp; invent slots
     · at most {{ w.capital | isk(0) }} ISK tied up, {{ w.max_item_share | pct }} in one item
@@ -41,7 +41,7 @@
 {% set standing = changes.standing %}
 {% if health %}
 <section class="panel">
-  <h2>Health of your weekly plan</h2>
+  <h2>Health of your build plan</h2>
   <p class="muted"><b>Watch</b>: keep selling, look again next {{ per }}. <b>Rotate out</b>: the market has
     turned against it. Refresh prices and history before deciding.
     {% if own %}Your sales come from the last read on <a href="/characters">Characters</a>;
@@ -83,7 +83,7 @@
         <td><form method="post" action="/weekly/rotate" class="inline">
           <input type="hidden" name="type_id" value="{{ h.type_id }}">
           <button class="small {{ '' if h.health.status == 'rotate out' else 'secondary' }}"
-            title="Take it out of your weekly plan and leave it out of suggestions for {{ settings.weekly.bench_weeks }} week{{ 's' if settings.weekly.bench_weeks != 1 }}. The suggested changes below then fill the gap, preferring items that use the components the plan already builds.">Rotate out</button>
+            title="Take it out of your build plan and leave it out of suggestions for {{ settings.weekly.bench_weeks }} week{{ 's' if settings.weekly.bench_weeks != 1 }}. The suggested changes below then fill the gap, preferring items that use the components the plan already builds.">Rotate out</button>
         </form></td></tr>
     {% endfor %}
   </table></div>
@@ -153,7 +153,7 @@
   {% endif %}
   {% if changes.pending %}
     <form method="post" action="/weekly/apply"><button>Apply these changes</button>
-      <span class="muted">Updates your weekly plan and opens it on the Projects page.</span></form>
+      <span class="muted">Updates your build plan and opens it on the Projects page.</span></form>
   {% endif %}
 </section>
 {% endif %}
@@ -195,7 +195,7 @@
       <td class="num">{{ alloc.capital | isk(0) }}</td></tr>
   </table></div>
   <form method="post" action="/weekly/send">
-    <button>{{ 'Replace your weekly plan with this' if changes else 'Make this your weekly plan' }}</button>
+    <button>{{ 'Replace your build plan with this' if changes else 'Make this your build plan' }}</button>
     <span class="muted">Saves it as a project and opens it on the Projects page for the buy list and build order.</span>
   </form>
 </section>

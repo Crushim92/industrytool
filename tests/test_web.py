@@ -932,7 +932,7 @@ def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
     state = client.app.state.app_state  # type: ignore[attr-defined]
     client.post("/weekly/send")
     page = text(client.get("/weekly").text)
-    section = page.split("Health of your weekly plan")[1].split("Suggested changes to")[0]
+    section = page.split("Health of your build plan")[1].split("Suggested changes to")[0]
     # No history stored in the test database: both items are watched for it.
     assert section.count("no market history") == 2 and section.count("Watch") >= 2
     assert "Damage Control II" in section and "Rifter" in section
@@ -951,7 +951,7 @@ def test_weekly_page_shows_the_standing_plans_health(tmp_path: Path) -> None:
         {"item_id": 5, "location_id": fx.JITA_STATION, "location_flag": "Hangar",
          "type_id": fx.MOD_T2, "quantity": units[fx.MOD_T2] * 3, "is_singleton": False}],
         1, read_by=1)  # fmt: skip
-    section = text(client.get("/weekly").text).split("Health of your weekly plan")[1]
+    section = text(client.get("/weekly").text).split("Health of your build plan")[1]
     assert "Weeks unsold" in section
     # 2 cycles listed and 3 in the hangar, at a 7-day cycle: 5 weeks unsold.
     assert "5.0 weeks of your output unsold" in section
@@ -1000,7 +1000,7 @@ def test_rotating_an_item_out_of_the_standing_plan(tmp_path: Path) -> None:
 def test_routine_page_for_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]
-    assert "No weekly plan yet" in text(client.get("/routine").text)
+    assert "No build plan yet" in text(client.get("/routine").text)
 
     client.post("/weekly/send")
     page = text(client.get("/routine").text)
@@ -1013,8 +1013,8 @@ def test_routine_page_for_the_standing_plan(tmp_path: Path) -> None:
     standing = state.settings.weekly.standing_project
     html = client.get(f"/routine?project={standing}").text
     assert "Day 1" in text(html)
-    assert f'<option value="{standing}" selected>Weekly plan ' in html
-    assert "(your weekly plan)" in html
+    assert f'<option value="{standing}" selected>Build plan ' in html
+    assert "(your build plan)" in html
 
 
 def skill_read(**levels: int) -> dict[str, Any]:
@@ -1080,7 +1080,7 @@ def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
     assert r.status_code == 303 and r.headers["location"].startswith("/plan?project=")
     standing = state.settings.weekly.standing_project
     project = state.projects().get(standing)
-    assert project.name.startswith("Weekly plan ")
+    assert project.name.startswith("Build plan ")
     assert {i.type_id for i in project.items} == {fx.MOD_T2, fx.SHIP}
     assert project.confidence == 0
 

@@ -200,7 +200,9 @@ def start_sizing(state: AppState) -> bool:
     if sizes_current(state) or not state.results.rows:
         return False
     return state.start_job(
-        "sizing", "Costing weekly candidates at their weekly size", lambda: _size_all(state)
+        "sizing",
+        "Costing items for the build plan, at the size it would build",
+        lambda: _size_all(state),
     )
 
 

@@ -37,7 +37,7 @@ def forecasts(
     """The standing plan's forecast for each of its items, at their usual size.
 
     Price and fees come from the item table's row; the profit per unit from the
-    item's weekly size when it has been costed (as the Weekly plan page shows it),
+    item's weekly size when it has been costed (as the Build plan page shows it),
     else from the row.
     """
     if standing is None:

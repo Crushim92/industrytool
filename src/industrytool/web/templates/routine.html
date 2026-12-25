@@ -18,13 +18,13 @@
       <select name="project" onchange="this.form.submit()">
         {% if not project %}<option value="">Choose…</option>{% endif %}
         {% for pid, pname, count in projects %}
-          <option value="{{ pid }}" {{ 'selected' if project and pid == project.project_id }}>{{ pname }}{{ ' (your weekly plan)' if pid == settings.weekly.standing_project }}</option>
+          <option value="{{ pid }}" {{ 'selected' if project and pid == project.project_id }}>{{ pname }}{{ ' (your build plan)' if pid == settings.weekly.standing_project }}</option>
         {% endfor %}
       </select>
     </label>
   </form>
   {% if not project %}
-    <p class="muted">No weekly plan yet. Make one on the <a href="/weekly">Weekly plan</a> page, or choose a project.</p>
+    <p class="muted">No build plan yet. Make one on the <a href="/weekly">Build plan</a> page, or choose a project.</p>
   {% elif error %}
     <div class="notice error">{{ error }}</div>
   {% elif routine %}

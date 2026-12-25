@@ -66,10 +66,10 @@
 <section class="panel">
   <h2>Items sold, {{ period(week.period) }}</h2>
   {% if standing %}
-    <p class="muted">Against your weekly plan, <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a>: its forecasts are for the
+    <p class="muted">Against your build plan, <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a>: its forecasts are for the
       {{ '{:.1f}'.format(week.period.days) }} days of this week, at each item's usual size. Prices are before tax and broker fees.</p>
   {% else %}
-    <p class="muted">No weekly plan to compare against: make one on the <a href="/weekly">Weekly plan</a> page.</p>
+    <p class="muted">No build plan to compare against: make one on the <a href="/weekly">Build plan</a> page.</p>
   {% endif %}
   <div class="scroll"><table class="compact">
     <tr><th>Item</th><th class="num">Units sold</th><th class="num" title="What the plan builds in this many days">Forecast units</th>

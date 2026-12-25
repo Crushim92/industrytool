@@ -920,7 +920,7 @@ def create_app(
         if suggestion is None or not suggestion.allocation.steps:
             return RedirectResponse("/weekly", status_code=303)
         store = state.projects()
-        project = store.create(f"Weekly plan {time.strftime('%Y-%m-%d', time.gmtime())}")
+        project = store.create(f"Build plan {time.strftime('%Y-%m-%d', time.gmtime())}")
         project.items = suggestion.items()
         project.confidence = Decimal(0)  # a running operation: expected invention attempts
         project.always_build, project.always_buy = weekly.chain_choices(

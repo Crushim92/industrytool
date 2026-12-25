@@ -23,7 +23,7 @@
   </table>
   {% if standing %}
     {% set per = settings.slots.cycle_days | cycle %}
-    <h3>Made against your weekly plan: <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h3>
+    <h3>Made against your build plan: <a href="/plan?project={{ standing.project_id }}">{{ standing.name }}</a></h3>
     <table class="compact">
       <tr><th>Item</th><th class="num">Per {{ per }}</th><th class="num" title="Per {{ per }}, for the days this week has run">Planned so far</th>
         <th class="num">Made this week</th>{% if last %}<th class="num">Made last week</th>{% endif %}</tr>
@@ -35,7 +35,7 @@
       {% endfor %}
     </table>
   {% else %}
-    <p class="muted">No weekly plan yet: make one on the <a href="/weekly">Weekly plan</a> page to compare against.</p>
+    <p class="muted">No build plan yet: make one on the <a href="/weekly">Build plan</a> page to compare against.</p>
   {% endif %}
   {% if other_made %}
     <h3>Other output this week</h3>
@@ -52,7 +52,7 @@
   <h2>To do</h2>
   <h3>List for sale</h3>
   {% if to_list %}
-    <p class="muted">Your weekly plan's items sitting in your hangars, not on sell orders.</p>
+    <p class="muted">Your build plan's items sitting in your hangars, not on sell orders.</p>
     <table class="compact">
       <tr><th>Item</th><th>Where</th><th class="num">Units</th><th class="num">Cheapest sell at the hub</th></tr>
       {% for type_id, where, units, price in to_list %}
@@ -60,7 +60,7 @@
       {% endfor %}
     </table>
   {% else %}
-    <p class="muted">Nothing: none of your weekly plan's items are in your hangars.</p>
+    <p class="muted">Nothing: none of your build plan's items are in your hangars.</p>
   {% endif %}
   <h3>Reprice</h3>
   {% if reprice %}
@@ -83,7 +83,7 @@
   {% if not sites %}
     <p class="muted">No hangar counts as stock at a facility yet: choose them on the <a href="/stock">Stock</a> page.</p>
   {% else %}
-    <p class="muted">Stock at {{ sites | join(', ') }} besides your weekly plan's own items:
+    <p class="muted">Stock at {{ sites | join(', ') }} besides your build plan's own items:
       hangars plus what running jobs will deliver. Every plan already uses it, so next week's
       buy list is smaller by it. Worth {{ leftover_value | isk(0) }} at input prices.</p>
     <table class="compact">

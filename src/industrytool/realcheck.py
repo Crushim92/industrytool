@@ -316,7 +316,7 @@ def _measure_plans(state: AppState, at: datetime) -> Measured:
         if planned is not None:
             numbers["standing_profit"] = planned.profit_cash
             numbers["standing_batch"] = plan_routine(planned, settings.slots).batch_days
-        # As the Weekly plan page works it out once you have a plan.
+        # As the Build plan page works it out once you have a plan.
         changes = weekly.standing_changes(state, settings, state.results.rows, standing)
         if changes.target.planned is not None:
             numbers["ideal_profit"] = changes.target.planned.profit_cash
@@ -367,7 +367,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     config = load_config(args.config)
     folder = config.storage.database_path.parent / "check"
-    print("Working out the weekly plan; this takes about a minute.", flush=True)
+    print("Working out the build plan; this takes about a minute.", flush=True)
     try:
         if args.save:
             before = after = save(config, folder, datetime.now().astimezone())

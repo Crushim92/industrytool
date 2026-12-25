@@ -112,8 +112,8 @@
   </section>
 
   <section>
-    <h2>Weekly plan</h2>
-    <p class="muted">Limits for the suggestions on the Weekly page.</p>
+    <h2>Build plan</h2>
+    <p class="muted">Limits for the suggestions on the Build plan page.</p>
     <label>Most ISK tied up <input name="weekly_capital" value="{{ '{:.0f}'.format(settings.weekly.capital) }}"></label>
     <label title="So one item's market can't sink the whole operation">Most of that in one item, % <input name="weekly_item_share_pct" class="short" value="{{ settings.weekly.max_item_share * 100 }}"></label>
     <label title="Items added, dropped or resized per cycle, so the operation changes slowly">Most items changed per cycle <input type="number" name="weekly_max_changes" min="0" max="100" value="{{ settings.weekly.max_changes }}"></label>
@@ -137,8 +137,8 @@
     <label title="Of the last 30 days">Traded at least, days <input type="number" name="weekly_min_days_traded" min="0" max="30" value="{{ settings.weekly.min_days_traded }}"></label>
     <label title="Last 7 days' sales as a share of the 30-day average: below this, demand is falling">Recent sales at least, % of average <input name="weekly_min_trend_pct" class="short" value="{{ (settings.weekly.min_trend * 100) | round(1) }}"></label>
     <label title="Profit from one manufacturing job of an invented item (one copy's runs): keeps out items that need many installs for little profit">Profit per job at least <input name="weekly_min_profit_per_job" value="{{ '{:.0f}'.format(settings.weekly.min_profit_per_job) }}"></label>
-    <label title="Profit a week an item must make to be in the weekly plan at all: below it, its jobs aren't worth a line on your to-do list. Items already in your plan that fall below it are suggested for removal.">Profit per item a week at least <input name="weekly_min_profit_per_week" value="{{ '{:.0f}'.format(settings.weekly.min_profit_per_week) }}"></label>
-    <label title="How long an item rotated out of your weekly plan stays out of suggestions">Rotated-out items stay out, weeks <input type="number" name="weekly_bench_weeks" min="1" max="52" value="{{ settings.weekly.bench_weeks }}"></label>
+    <label title="Profit a week an item must make to be in the build plan at all: below it, its jobs aren't worth a line on your to-do list. Items already in your plan that fall below it are suggested for removal.">Profit per item a week at least <input name="weekly_min_profit_per_week" value="{{ '{:.0f}'.format(settings.weekly.min_profit_per_week) }}"></label>
+    <label title="How long an item rotated out of your build plan stays out of suggestions">Rotated-out items stay out, weeks <input type="number" name="weekly_bench_weeks" min="1" max="52" value="{{ settings.weekly.bench_weeks }}"></label>
     <label title="Unsold output that's normal, in weeks of an item's output (last week's batch still selling). Only unsold stock above this is built less next week.">Normal unsold, weeks <input name="weekly_normal_unsold_weeks" class="short" value="{{ settings.weekly.normal_unsold_weeks }}"></label>
     <label title="Build the T2 components and the composites; buy the reaction products below them and fuel blocks. Far fewer reactions to run, for a little less profit."><input type="checkbox" name="weekly_buy_intermediates" {{ 'checked' if settings.weekly.buy_intermediates }}> Buy intermediate materials (build components and composites)</label>
   </section>
@@ -189,7 +189,7 @@
   <section class="wide">
     <h2>Always buy, always build</h2>
     <p class="muted">Overrides the cheaper-of-build-or-buy choice for these items wherever they appear,
-      in the item table and in build plans. One item name per line. The buttons in an item's build tree change these lists too.</p>
+      in the item table and in projects. One item name per line. The buttons in an item's build tree change these lists too.</p>
     <div class="detail-grid">
       <label>Always buy <span class="muted">(never build, even when cheaper)</span>
         <textarea name="force_buy" rows="8">{{ text.force_buy }}</textarea></label>
