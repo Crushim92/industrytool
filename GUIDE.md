@@ -17,6 +17,7 @@ anything: you do that in EVE, using its lists. It runs on your own computer.
 - [Words you'll see](#words-youll-see)
 - [Install it (once)](#install-it-once)
 - [Set it up (once)](#set-it-up-once)
+- [Open it from another computer](#open-it-from-another-computer)
 - [Make your first build plan](#make-your-first-build-plan)
 - [Your weekly routine](#your-weekly-routine)
 - [Build just one thing](#build-just-one-thing)
@@ -41,11 +42,23 @@ anything: you do that in EVE, using its lists. It runs on your own computer.
 ## Install it (once)
 
 You need [Python](https://www.python.org/downloads/) 3.11 or newer, and
-[Git](https://git-scm.com/downloads). These commands are for Linux, where the app is developed.
-They should also work on a Mac. Windows hasn't been tested; there, the programs are in
-`.venv\Scripts\` instead of `.venv/bin/`.
+[Git](https://git-scm.com/downloads). The app is developed and used on Linux. The Windows and Mac steps
+should work but haven't been tested yet: if one fails, please
+[tell us](https://github.com/Crushim92/industrytool/issues). On Windows, tick **Add Python to PATH** in Python's installer.
 
-1. Open a terminal and run these one at a time:
+1. Open a terminal (on Windows: **PowerShell**) and run these one at a time.
+
+   Windows:
+
+   ```powershell
+   git clone https://github.com/Crushim92/industrytool.git
+   cd industrytool
+   python -m venv .venv
+   .venv\Scripts\pip install -e .
+   copy config\config.example.yaml config\config.yaml
+   ```
+
+   Linux or Mac:
 
    ```bash
    git clone https://github.com/Crushim92/industrytool.git
@@ -55,17 +68,34 @@ They should also work on a Mac. Windows hasn't been tested; there, the programs 
    cp config/config.example.yaml config/config.yaml
    ```
 
-2. Open `config/config.yaml` in a text editor. Replace `you@example.com` with your email address
-   or character name, and save. CCP asks every app to say who is using it.
+2. Open `config/config.yaml` in a text editor (Notepad is fine). Replace `you@example.com` with your
+   email address or character name, and save. CCP asks every app to say who is using it.
 
-3. Download the game data and prices. The first time takes a few minutes:
+3. Download the game data and prices. The first time takes a few minutes.
+
+   Windows:
+
+   ```powershell
+   .venv\Scripts\industrytool sde update
+   .venv\Scripts\industrytool prices
+   ```
+
+   Linux or Mac:
 
    ```bash
    .venv/bin/industrytool sde update
    .venv/bin/industrytool prices
    ```
 
-4. Start the app:
+4. Start the app.
+
+   Windows:
+
+   ```powershell
+   .venv\Scripts\industrytool serve
+   ```
+
+   Linux or Mac:
 
    ```bash
    .venv/bin/industrytool serve
@@ -130,6 +160,27 @@ on the **Stock** page. Paste again whenever it has changed a lot.
 Pick one item you know well on the **Items** page and press **▸** to open it. Compare its
 materials, job cost and time with EVE's own industry window. If they don't match, look at your
 facilities, skills and ME/TE again. **Do this before you spend real ISK.**
+
+## Open it from another computer
+
+Skip this if you use the app on the computer it runs on.
+
+You can run it on one computer, such as a home server, and open it from another on the same home
+network, whatever system that one uses. Start it like this, with your server's own network address
+in place of `192.168.1.50`:
+
+```bash
+.venv/bin/industrytool serve --host 0.0.0.0 --allow-host 192.168.1.50
+```
+
+Then open `http://192.168.1.50:8000` on the other computer. If it doesn't open, the server's
+firewall may be blocking port 8000.
+
+- **There is no password.** Anyone on your network can open it, see your data and change your
+  settings. Only do this on a network you trust, and never open it to the internet.
+- **Add characters on the computer that runs the app,** at `http://127.0.0.1:8000`. EVE sends you
+  back to that address after you log in, so it doesn't work from another computer. Once added, they
+  show up everywhere.
 
 ## Make your first build plan
 
@@ -255,7 +306,9 @@ app plans on today's prices and average luck.
 - **To update,** stop the app, make a backup, and run these in the `industrytool` folder. Then start
   it again:
 
-  ```bash
+  ```
   git pull
   .venv/bin/pip install -e .
   ```
+
+  On Windows, the second line is `.venv\Scripts\pip install -e .`

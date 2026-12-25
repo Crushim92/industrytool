@@ -16,7 +16,7 @@ layout, PLAN.md the design and game rules, ESI.md the ESI rules. Read the releva
 
 ## Git
 
-- Work on a branch (currently `weekly-slot-plan`, draft PR #1), never on `main`.
+- Work on a branch, never on `main`.
 - Commit each finished step once `make check` passes, one commit per step, with the GitHub
   noreply address:
   `git -c user.email=262031244+Crushim92@users.noreply.github.com commit ...`
