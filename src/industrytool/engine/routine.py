@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from industrytool.engine.plan import ProductionPlan
-from industrytool.engine.plan_schedule import per_attempt, plan_jobs, science_runs
+from industrytool.engine.plan_schedule import plan_jobs, science_runs
 from industrytool.engine.schedule import SlotKind, SteadyState, steady_state
 
 DAY = Decimal(86400)
@@ -98,9 +98,7 @@ def _runs(
         (step.activity, step.item.type_id): step.runs_per_job for step in plan.steps
     }
     for inv in plan.inventions:
-        copies, attempts = science_runs(
-            inv.attempts, inv.copy_seconds, per_attempt(inv), science_job
-        )
+        copies, attempts = science_runs(inv, science_job)
         runs["copy", inv.item.type_id] = tuple(copies)
         runs["invent", inv.item.type_id] = tuple(attempts)
     return runs

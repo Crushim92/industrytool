@@ -31,7 +31,7 @@ def job_count(plan: ProductionPlan, science_job: Decimal | None = None) -> int:
     builds = sum(len(step.job_seconds) for step in plan.steps)
     science = 0
     for inv in plan.inventions:
-        copy, invent = science_runs(inv.attempts, inv.copy_seconds, per_attempt(inv), science_job)
+        copy, invent = science_runs(inv, science_job)
         science += len(copy) + len(invent)
     return builds + science
 
@@ -41,14 +41,19 @@ def per_attempt(inv: InventionStep) -> Decimal:
     return Decimal(inv.seconds / inv.attempts - inv.copy_seconds) if inv.attempts else Decimal(0)
 
 
-def science_runs(
-    attempts: int, copy_seconds: Decimal, invent_seconds: Decimal, science_job: Decimal | None
-) -> tuple[list[int], list[int]]:
-    """Runs per copy job and per invention job, for ``attempts`` attempts."""
-    copies = split_evenly(attempts, _runs_in(copy_seconds, science_job)) if copy_seconds else []
+def science_runs(inv: InventionStep, science_job: Decimal | None) -> tuple[list[int], list[int]]:
+    """Runs per copy job and per invention job, for ``inv``'s attempts.
+
+    A copy job makes at most the T1 blueprint's run limit of copies (``copy_limit``).
+    """
+    attempts = inv.attempts
+    copies: list[int] = []
+    if inv.copy_seconds:
+        caps = [n for n in (_runs_in(inv.copy_seconds, science_job), inv.copy_limit) if n]
+        copies = split_evenly(attempts, min(caps) if caps else None)
     if science_job is None:
         return copies, [1] * attempts
-    return copies, split_evenly(attempts, _runs_in(invent_seconds, science_job))
+    return copies, split_evenly(attempts, _runs_in(per_attempt(inv), science_job))
 
 
 def _runs_in(seconds_per_run: Decimal, limit: Decimal | None) -> int | None:
@@ -65,9 +70,7 @@ def plan_jobs(plan: ProductionPlan, science_job: Decimal | None = None) -> tuple
     for inv in plan.inventions:
         type_id = inv.item.type_id
         invent_seconds = per_attempt(inv)
-        copy_runs, invent_runs = science_runs(
-            inv.attempts, inv.copy_seconds, invent_seconds, science_job
-        )
+        copy_runs, invent_runs = science_runs(inv, science_job)
         copies = [
             Job(
                 f"copy:{type_id}:{n}",

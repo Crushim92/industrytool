@@ -185,3 +185,20 @@ def test_hauling_the_purchases_in_is_isk_tied_up_too() -> None:
     slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1), **ANY_TIME)
     result = schedule_plan(planned, slots, {T2: D(2)})
     assert result.cash_per_batch == planned.cash_cost + 500
+
+
+def test_copy_jobs_keep_to_the_blueprints_run_limit() -> None:
+    from dataclasses import replace
+
+    from industrytool.engine.plan_schedule import science_runs
+
+    # 129 attempts from a blueprint that copies at most 100 at a time: two copy jobs.
+    inv = replace(INVENTION, attempts=129, copy_limit=100, source="Item 1 Blueprint")
+    copies, _ = science_runs(inv, None)
+    assert copies == [65, 64]
+    jobs = {j.key: j for j in plan_jobs(plan(inventions=(inv,)))}
+    assert jobs["copy:30:0"].label == "Copy Item 1 Blueprint for Item 30 (65 runs)"
+    assert "copy:30:1" in jobs and "copy:30:2" not in jobs
+    # A login limit that allows fewer still wins.
+    copies, _ = science_runs(inv, D(100 * 50))
+    assert copies == [43, 43, 43]

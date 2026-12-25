@@ -73,6 +73,8 @@ class InventionResult:
     copy_seconds: Decimal = Decimal(0)  # the copy job's part of seconds_per_attempt
     # What each attempt starts from: the T1 blueprint to copy, or the relic (T3).
     source: str = ""
+    # Most copies one copy job may make: the T1 blueprint's run limit (None: relics).
+    copy_limit: int | None = None
 
     @property
     def cost_per_attempt(self) -> Decimal:
@@ -212,4 +214,5 @@ def invent(
         copy_facility="" if inputs.is_relic else copy_facility.name,
         copy_seconds=copy_seconds,
         source=inputs.source_item.name,
+        copy_limit=None if inputs.is_relic else inputs.source.max_production_limit or None,
     )

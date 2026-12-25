@@ -115,6 +115,7 @@ class InventionStep:
     unused_runs: int = 0  # runs left on the copies after this plan's jobs
     copy_seconds: Decimal = Decimal(0)  # the copy job's part of each attempt (T2)
     source: str = ""  # the T1 blueprint copied for each attempt, or the relic (T3)
+    copy_limit: int | None = None  # most copies one copy job may make
 
 
 @dataclass(frozen=True)
@@ -453,6 +454,7 @@ class _Planner:
                 unused_runs=unused,
                 copy_seconds=result.copy_seconds,
                 source=result.source,
+                copy_limit=result.copy_limit,
             )
         )
 
