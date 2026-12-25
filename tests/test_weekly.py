@@ -265,7 +265,7 @@ def test_an_invented_items_build_is_one_job_per_copy() -> None:
 
 
 def test_each_decryptor_is_an_option_and_the_best_for_the_limits_is_picked() -> None:
-    from industrytool.web.weekly import pick_variants
+    from industrytool.web.weekly import pick_variants, with_decryptors
 
     settings = Settings()
     settings.weekly.min_profit_per_job = D(0)
@@ -286,7 +286,7 @@ def test_each_decryptor_is_an_option_and_the_best_for_the_limits_is_picked() -> 
     assert picked.chosen[0].units_per_step == 19
     assert picked.decryptor(1) == "Augmentation Decryptor"
     # A running plan's choice is kept.
-    kept = pick_variants(found, limits(settings), {1: "none"})
+    kept = with_decryptors(picked, {1: "none"})
     assert kept.chosen[0].units_per_step == 10 and kept.decryptor(1) == "none"
     # Manufacturing started whenever a slot frees: the most profit per unit wins.
     settings.slots.manufacturing_login_days = D(0)

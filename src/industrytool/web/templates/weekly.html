@@ -110,7 +110,7 @@
   {% if changes.changes %}
     <p class="muted">The {{ changes.changes | length }} change{{ 's' if changes.changes | length != 1 }} (at most {{ settings.weekly.max_changes }} per {{ per }})
       that move it furthest towards the ideal plan below.</p>
-    {% set by_id = {} %}{% for c in suggestion.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
+    {% set by_id = {} %}{% for c in changes.candidates.chosen %}{% set _ = by_id.update({c.type_id: c}) %}{% endfor %}
     {% set now = changes.current %}
     <table class="compact">
       <tr><th>Item</th><th class="num">Units now</th><th class="num">Suggested</th><th class="num" title="Estimated from the item table">Profit change</th></tr>
@@ -179,7 +179,7 @@
       <th class="num" title="Estimated: batches out at once over lead time and a {{ per }} of selling">ISK tied up</th></tr>
     {% for item in suggestion.items() %}
       {% set c = by_id[item.type_id] %}{% set n = alloc.steps[item.type_id] %}
-      <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}{{ copies(item.units, per_copy.get(item.type_id)) }}</td>
+      <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}{{ copies(item.units, ideal_per_copy.get(item.type_id)) }}</td>
         <td>{{ decryptor_label(item.decryptor) }}</td>
         <td>{{ alloc.limited_by.get(item.type_id, '') }}</td>
         <td class="num pos">{{ (c.profit * n) | isk(0) }}</td>

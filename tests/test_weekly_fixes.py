@@ -101,32 +101,28 @@ def test_a_plan_cut_to_nothing_is_still_the_plan(tmp_path: Path) -> None:
     assert units(state) == {fx.MOD_T2: 20}
 
 
-def test_the_plain_plan_keeps_the_running_plans_decryptors(tmp_path: Path) -> None:
-    _, state = app(tmp_path)
+def test_changes_use_the_plans_decryptor_and_the_ideal_plan_the_best(tmp_path: Path) -> None:
+    client, state = app(tmp_path)
+    best = {i.type_id: i for i in standing(state).items}[fx.MOD_T2]
     row = next(r for r in state.results.rows if r.type_id == fx.MOD_T2)
     (other,) = row.variants
     kept = weekly.pinned_decryptor(other)
-    assert kept != weekly.pinned_decryptor(row)
+    assert kept != best.decryptor and other.units_per_job != row.units_per_job
     project = standing(state)
     project.items = [
-        replace(i, decryptor=kept) if i.type_id == fx.MOD_T2 else i for i in project.items
+        replace(i, decryptor=kept, units=other.units_per_job or 1) if i.type_id == fx.MOD_T2 else i
+        for i in project.items
     ]
     state.projects().save(project)
-    seen = []
-    real = weekly._checked
-
-    def watch(state: Any, settings: Any, found: Any, lim: Any, prefer: Any) -> Any:
-        seen.append(found.decryptor(fx.MOD_T2))
-        return real(state, settings, found, lim, prefer)
-
-    weekly._checked = watch
-    try:
-        changes = weekly.standing_changes(state, state.settings, state.results.rows, project)
-    finally:
-        weekly._checked = real
-    assert seen and set(seen) == {kept}
+    changes = weekly.standing_changes(state, state.settings, state.results.rows, project)
+    # Starting over is free to use the best decryptor, whatever the plan runs now.
+    ideal = {i.type_id: i for i in changes.target.items()}[fx.MOD_T2]
+    assert (ideal.units, ideal.decryptor) == (best.units, best.decryptor)
+    # Your plan keeps its own, in whole copies of it.
     saved = {i.type_id: i for i in changes.items()}[fx.MOD_T2]
     assert saved.decryptor == kept and saved.units % (other.units_per_job or 1) == 0
+    page = text(client.get("/weekly").text)
+    assert f"copies × {row.units_per_job})" in page[page.index("Ideal plan") :]  # noqa: RUF001
 
 
 def test_turning_off_buying_intermediates_reaches_the_plan(

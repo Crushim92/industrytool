@@ -330,23 +330,15 @@ def limits(settings: Settings) -> Limits:
 SMALL = "too little profit a week, even at your full market share"
 
 
-def pick_variants(
-    found: Candidates, lim: Limits, keep: Mapping[int, str] | None = None
-) -> Candidates:
+def pick_variants(found: Candidates, lim: Limits) -> Candidates:
     """``found`` with each invented item's decryptor the one that ranks best for the
     plan's limits: with slots waiting for logins, a copy with more runs (a longer
-    build job) can beat the most profit per unit.
-
-    ``keep`` (item -> decryptor, as a project item's) holds a running plan's choice,
-    so its items don't switch decryptor under it.
+    build job) can beat the most profit per unit. The ones not picked become the
+    item's variants.
     """
-    keep = keep or {}
     groups: list[list[tuple[Candidate, Row]]] = []
     for c in found.chosen:
         options = [(c, found.rows[c.type_id]), *found.variants.get(c.type_id, ())]
-        wanted = keep.get(c.type_id)
-        if wanted is not None and wanted != BEST:
-            options = [o for o in options if pinned_decryptor(o[1]) == wanted] or options[:1]
         groups.append(options)
     picks = best_variants([[o[0] for o in g] for g in groups], lim)
     chosen = [g[i] for g, i in zip(groups, picks, strict=True)]
@@ -354,12 +346,18 @@ def pick_variants(
         found,
         chosen=tuple(c for c, _ in chosen),
         rows={**found.rows, **{c.type_id: row for c, row in chosen}},
+        variants={
+            g[i][0].type_id: (*g[:i], *g[i + 1 :])
+            for g, i in zip(groups, picks, strict=True)
+            if len(g) > 1
+        },
     )
 
 
 def with_decryptors(found: Candidates, keep: Mapping[int, str]) -> Candidates:
     """``found`` with the items a running plan builds on that plan's decryptor
-    (``keep``, as in ``pick_variants``), so their steps are whole copies of it."""
+    (``keep``: item -> decryptor, as a project item's), so their steps are whole
+    copies of it and its items don't switch decryptor under it."""
     rows = dict(found.rows)
     chosen = []
     for c in found.chosen:
@@ -432,14 +430,12 @@ def suggest(
         found = with_sizes(found, state.weekly_sizes, settings)
     prefer = fit_preference(state, settings, found, standing) if standing else None
     lim = limits(settings)
-    keep = {i.type_id: i.decryptor for i in standing.items} if standing else {}
-    same = with_decryptors(found, keep)
-    plain = _checked(state, settings, too_small(same, lim), lim, prefer)
+    plain = _checked(state, settings, too_small(found, lim), lim, prefer)
     if not found.variants:
         return plain
     # Decryptors picked for the limits can beat the most profit per unit, or not:
     # the estimate is rough, so both are checked and the better plan kept.
-    picked = _checked(state, settings, too_small(pick_variants(found, lim, keep), lim), lim, prefer)
+    picked = _checked(state, settings, too_small(pick_variants(found, lim), lim), lim, prefer)
     if (picked.fits, _profit(picked)) > (plain.fits, _profit(plain)):
         return picked
     return plain
@@ -598,7 +594,11 @@ def fit_preference(
 def rescaled(found: Candidates, scale: Decimal) -> Candidates:
     """``found`` with every candidate's ISK per step multiplied by ``scale``."""
     chosen = tuple(replace(c, capital=c.capital * scale) for c in found.chosen)
-    return replace(found, chosen=chosen)
+    variants = {
+        t: tuple((replace(c, capital=c.capital * scale), row) for c, row in others)
+        for t, others in found.variants.items()
+    }
+    return replace(found, chosen=chosen, variants=variants)
 
 
 def chain_choices(
@@ -702,6 +702,9 @@ class Changes:
 
     standing: Project
     target: Suggestion  # the best plan from scratch, which the changes move towards
+    # The target's candidates, on the standing plan's own decryptors for its items: the
+    # steps of ``allocation`` and ``changes`` are copies of those.
+    candidates: Candidates
     allocation: Allocation  # the standing plan with the changes made
     changes: tuple[Change, ...]
     units: dict[int, int]  # item -> units per cycle after the changes
@@ -729,7 +732,7 @@ class Changes:
         """The standing plan's items after the changes. A decryptor chosen there is kept;
         otherwise an invented item gets the one its whole copies were sized for."""
         decryptors = {i.type_id: i.decryptor for i in self.standing.items}
-        found = self.target.candidates
+        found = self.candidates
 
         def decryptor(t: int) -> str:
             chosen = decryptors.get(t, BEST)
@@ -795,7 +798,7 @@ def standing_changes(
     usual = {i.type_id: i.units for i in usual_list}
     surplus = surpluses(state, settings, usual_list)
     target = suggest(state, settings, rows, standing, surplus)
-    found = target.candidates
+    found = with_decryptors(target.candidates, {i.type_id: i.decryptor for i in standing.items})
     by_id = {c.type_id: c for c in found.chosen}
     step = {t: c.units_per_step for t, c in by_id.items()}
     cut_to = {t: max(0, usual[t] - n) for t, n in surplus.items() if t in by_id}
@@ -812,10 +815,13 @@ def standing_changes(
     copy = {r.type_id: _units_per_copy(r, standing) for r in rows if r.type_id in unknown_cuts}
     # An item built less for unsold stock isn't grown back by a change while the
     # stock is unsold: the ideal plan's market for it only has the surplus taken off.
-    aims = {
-        t: min(n, current.get(t, 0)) if t in cut_to else n
-        for t, n in target.allocation.steps.items()
-    }
+    aims = {}
+    for c in target.candidates.chosen:
+        if n := target.allocation.steps.get(c.type_id, 0):
+            t = c.type_id
+            # The ideal may use another decryptor: as near its units in this plan's copies.
+            n = max(1, _steps(n * c.units_per_step, step[t]))
+            aims[t] = min(n, current.get(t, 0)) if t in cut_to else n
     allocation, changes = limited_changes(
         current,
         aims,
@@ -857,6 +863,7 @@ def standing_changes(
     result = Changes(
         standing,
         target,
+        found,
         allocation,
         changes,
         units,

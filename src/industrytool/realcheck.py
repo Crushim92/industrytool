@@ -82,6 +82,8 @@ def _share(value: Decimal) -> str:
 METRICS: dict[str, Metric] = {
     "suggested_profit": Metric("Suggested plan, profit", Worse.LOWER, Decimal("0.01"), _isk),
     "suggested_peak": Metric("Suggested plan, peak ISK", Worse.HIGHER, Decimal("0.05"), _isk),
+    "ideal_profit": Metric("Ideal plan next to yours, profit", Worse.LOWER, Decimal("0.01"), _isk),
+    "changes_profit": Metric("Your plan with changes, profit", Worse.LOWER, Decimal("0.01"), _isk),
     "standing_profit": Metric("Your plan, profit", Worse.LOWER, Decimal("0.01"), _isk),
     "standing_batch": Metric("Your plan, batch time", Worse.HIGHER, Decimal("0.05"), _days),
     **{
@@ -314,6 +316,12 @@ def _measure_plans(state: AppState, at: datetime) -> Measured:
         if planned is not None:
             numbers["standing_profit"] = planned.profit_cash
             numbers["standing_batch"] = plan_routine(planned, settings.slots).batch_days
+        # As the Weekly plan page works it out once you have a plan.
+        changes = weekly.standing_changes(state, settings, state.results.rows, standing)
+        if changes.target.planned is not None:
+            numbers["ideal_profit"] = changes.target.planned.profit_cash
+        if changes.planned is not None:
+            numbers["changes_profit"] = changes.planned.profit_cash
     found.numbers = {k: str(v) for k, v in numbers.items() if v is not None}
     return found
 

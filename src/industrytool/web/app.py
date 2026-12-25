@@ -861,11 +861,9 @@ def create_app(
                 if until > datetime.now(UTC).date()
             ),
             names=({t: info.item.name for t, info in static.types.items()} if static else {}),
-            per_copy=_units_per_copy(
-                state,
-                suggestion.items() if suggestion else (),
-                changes.items() if changes else (),
-            ),
+            # The ideal plan may use other decryptors than the plan you run.
+            per_copy=_units_per_copy(state, changes.items() if changes else ()),
+            ideal_per_copy=_units_per_copy(state, suggestion.items() if suggestion else ()),
             settings=state.settings,
         )
 
