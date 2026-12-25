@@ -250,6 +250,12 @@ def test_optimal_decryptor_picks_highest_profit(static: StaticData) -> None:
     assert plan.blueprint_description.startswith("invented")
     t1 = next(n for n in plan.inputs if n.item.type_id == fx.MOD_T1)
     assert t1.decision == Decision.BUILD  # 1M to buy vs a few k to build
+    # The other decryptor is kept as a variant, with its own invention result.
+    (other,) = result.variants
+    assert result.invention is not None and other.invention is not None
+    assert other.invention.decryptor != result.invention.decryptor
+    assert other.evaluation is not None and other.evaluation.profit is not None
+    assert other.evaluation.profit <= best_profit
 
 
 def test_custom_prices_override_market(static: StaticData) -> None:

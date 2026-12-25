@@ -790,6 +790,16 @@ def weekly_client(tmp_path: Path) -> TestClient:
     return client
 
 
+def test_invented_rows_keep_each_decryptor_as_a_variant(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    row = next(r for r in state.results.rows if r.type_id == fx.MOD_T2)
+    (other,) = row.variants
+    assert other.decryptor != row.decryptor and other.type_id == fx.MOD_T2
+    assert other.profit is not None and row.profit is not None and other.profit <= row.profit
+    assert other.units_per_job and other.manufacturing_days is not None
+
+
 def test_weekly_page_suggests_and_checks(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     page = text(client.get("/weekly").text)

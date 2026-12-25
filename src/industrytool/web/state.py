@@ -13,7 +13,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -113,6 +113,8 @@ class Row:
     units_per_day: Decimal | None = None  # sold in the hub's region; None = not fetched
     days_to_sell: Decimal | None = None  # the row's quantity at our market share
     units_per_job: int | None = None  # an invented item: units from one copy's runs
+    # An invented item: this row with each other decryptor, most profitable first.
+    variants: tuple[Row, ...] = ()
 
     @property
     def profit_per_job(self) -> Decimal | None:
@@ -924,7 +926,12 @@ def _evaluate_row(entry: CatalogEntry, owned: Catalog, assumed: Catalog) -> Row 
     catalog = owned if entry.obtainable else assumed
     type_id = entry.info.item.type_id
     result = catalog.evaluate(type_id, catalog.settings.runs.get(type_id, 1))
-    return None if result is None else to_row(entry, result, catalog)
+    if result is None:
+        return None
+    row = to_row(entry, result, catalog)
+    if not result.variants:
+        return row
+    return replace(row, variants=tuple(to_row(entry, v, catalog) for v in result.variants))
 
 
 def to_row(entry: CatalogEntry, result: ItemResult, catalog: Catalog) -> Row:

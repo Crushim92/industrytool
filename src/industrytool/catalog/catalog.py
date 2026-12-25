@@ -66,6 +66,10 @@ class ItemResult:
     invention: InventionResult | None = None
     alternatives: tuple[tuple[Decryptor, Decimal | None], ...] = ()  # decryptor -> profit
     flags: tuple[Flag, ...] = ()
+    # An invented item: the result with each other decryptor tried, most profitable
+    # first. A copy with more runs makes longer build jobs, which can be worth more
+    # than profit per unit says when slots wait for logins (see web.weekly).
+    variants: tuple[ItemResult, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -367,6 +371,7 @@ class Catalog:
 
         best: tuple[Evaluation, InventionChoice] | None = None
         alternatives: list[tuple[Decryptor, Decimal | None]] = []
+        tried: list[tuple[Evaluation, InventionChoice]] = []
         for decryptor in options:
             choice = InventionChoice(decryptor)
             plan = TreeBuilder(self.context(choice)).plan(type_id, runs)
@@ -384,18 +389,31 @@ class Catalog:
                 pooled,
             )
             alternatives.append((decryptor, result.profit))
+            tried.append((result, choice))
             if best is None or _better(result, best[0]):
                 best = (result, choice)
         if best is None:
             return ItemResult(info, None, flags=(Flag.NO_BLUEPRINT,))
         evaluation, choice = best
-        flags = evaluation.flags
+        others = sorted(
+            (t for t in tried if t[1] is not choice and t[0].profit is not None),
+            key=lambda t: -(t[0].profit or Decimal(0)),
+        )
         return ItemResult(
             info,
             evaluation,
             invention=choice.results.get(recipe.blueprint_type_id),
             alternatives=tuple(alternatives) if len(alternatives) > 1 else (),
-            flags=flags,
+            flags=evaluation.flags,
+            variants=tuple(
+                ItemResult(
+                    info,
+                    ev,
+                    invention=c.results.get(recipe.blueprint_type_id),
+                    flags=ev.flags,
+                )
+                for ev, c in others
+            ),
         )
 
     def obtainable(self, bp_id: int) -> bool:
