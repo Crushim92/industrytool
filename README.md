@@ -118,8 +118,14 @@ stored for the Results page stays when a character is removed.
 ## Development
 
 ```bash
-make check     # ruff, mypy and pytest; run before every commit
+make check            # ruff, mypy and pytest; run before every commit
+make check-real-save  # save the weekly plan's results on a frozen copy of your data
+make check-real       # after a code change: compare with what was saved
 ```
+
+`check-real` fails when the plan's profit, batch time, ISK, slot use or a page's loading
+time got worse than its limit (see `realcheck.py`). It takes about a minute. The copy is in
+`data/check`, never committed, and holds no login tokens. When a change was meant, save again.
 
 ```
 config/           config.example.yaml (copy to config.yaml); game.yaml: game constants with sources

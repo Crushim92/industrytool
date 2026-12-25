@@ -34,8 +34,8 @@ layout, PLAN.md the design and game rules, ESI.md the ESI rules. Read the releva
 - Ruff flags the `×` sign in tests (RUF001): add `# noqa: RUF001`.
 - No test makes a real network call.
 - For changes to the planner, scheduler or weekly allocator, also check against the real data:
-  load an `AppState` from `config/config.yaml` (with `save_settings = None`) and compare weekly
-  profit, batch time and slot use before and after. Say what changed and why.
+  `make check-real-save` before the change, `make check-real` after it (about a minute each).
+  Say what changed and why. Save again over a worse result only when the user agrees.
 - To see a change in the app, restart the server (`.venv/bin/industrytool serve`, port 8000).
   The weekly page sizes its candidates for about 40 s after a start.
 
