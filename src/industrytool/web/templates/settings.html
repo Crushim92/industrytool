@@ -65,6 +65,8 @@
       </select></label>
     <label>Accounting <input type="number" name="accounting_level" min="0" max="5" value="{{ settings.market.accounting_level }}"></label>
     <label>Broker Relations <input type="number" name="broker_relations_level" min="0" max="5" value="{{ settings.market.broker_relations_level }}"></label>
+    <label>Advanced Broker Relations <input type="number" name="advanced_broker_relations_level" min="0" max="5" value="{{ settings.market.advanced_broker_relations_level }}"></label>
+    <label title="How many times you lower a sell order's price before it sells, to stay on top of undercutting. Each costs part of the broker fee again (about 0.3% of the order at Broker Relations V and Advanced Broker Relations V).">Price changes per sale <input name="relists_per_sale" class="short" value="{{ settings.market.relists_per_sale }}"></label>
     <label>Faction standing <input name="faction_standing" class="short" value="{{ settings.market.faction_standing }}"></label>
     <label>Corp standing <input name="corp_standing" class="short" value="{{ settings.market.corp_standing }}"></label>
     <label>Shipping ISK per m³ <input name="shipping_per_m3" class="short" value="{{ settings.market.shipping_per_m3 }}"></label>

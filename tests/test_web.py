@@ -633,6 +633,21 @@ def test_plan_builds_inputs_too_thin_to_buy(tmp_path: Path) -> None:
     assert fx.MOD_T1 in bought(state.plan(project))
 
 
+def test_price_changes_per_sale_are_a_setting(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    assert state.settings.market.relists_per_sale == 2  # the default
+    fields = dict(form_fields(client.get("/settings").text, "/settings"))
+    fields.update(relists_per_sale="3", advanced_broker_relations_level="4")
+    client.post(
+        "/settings",
+        content=urlencode(list(fields.items())),
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    market = state.settings.market
+    assert (market.relists_per_sale, market.advanced_broker_relations_level) == (3, 4)
+
+
 def test_days_to_sell_in_table_settings_and_plan(tmp_path: Path) -> None:
     from dataclasses import replace
 

@@ -152,6 +152,20 @@ def sales_tax_rate(accounting_level: int, constants: MarketConstants) -> Decimal
     )
 
 
+def relist_fee_share(advanced_broker_relations_level: int, constants: MarketConstants) -> Decimal:
+    """Share of the broker fee paid each time a sell order's price is lowered.
+
+    Per EVE University "Trade": the fee on the new value, less 50% plus 6% per
+    level of Advanced Broker Relations (a price rise also pays the full fee on
+    the increase; undercutting only lowers prices).
+    """
+    discount = (
+        constants.relist_discount_base
+        + constants.relist_discount_per_advanced_broker_level * advanced_broker_relations_level
+    )
+    return max(Decimal(0), _ONE - discount)
+
+
 def broker_fee_rate(
     broker_relations_level: int,
     faction_standing: Decimal,

@@ -121,6 +121,8 @@ class Catalog:
         self.market = MarketSettings(
             accounting_level=market.accounting_level,
             broker_relations_level=market.broker_relations_level,
+            advanced_broker_relations_level=market.advanced_broker_relations_level,
+            relists_per_sale=market.relists_per_sale,
             faction_standing=market.faction_standing,
             corp_standing=market.corp_standing,
             # Selling into buy orders is instant and pays no broker fee.

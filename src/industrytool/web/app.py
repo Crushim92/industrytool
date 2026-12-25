@@ -1576,6 +1576,8 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
         output_price=PriceSide(form.get("output_price", "sell")),
         accounting_level=int(form.get("accounting_level", 5)),
         broker_relations_level=int(form.get("broker_relations_level", 5)),
+        advanced_broker_relations_level=int(form.get("advanced_broker_relations_level", 5)),
+        relists_per_sale=dec("relists_per_sale", "2"),
         faction_standing=dec("faction_standing"),
         corp_standing=dec("corp_standing"),
         shipping_per_m3=dec("shipping_per_m3"),

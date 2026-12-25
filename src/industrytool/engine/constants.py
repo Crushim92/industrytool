@@ -37,6 +37,8 @@ class MarketConstants(_Section):
     broker_fee_reduction_per_faction_standing: Decimal
     broker_fee_reduction_per_corp_standing: Decimal
     upwell_broker_fee_base: Decimal
+    relist_discount_base: Decimal
+    relist_discount_per_advanced_broker_level: Decimal
 
 
 class SecurityConstants(_Section):

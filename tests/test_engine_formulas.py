@@ -122,3 +122,20 @@ def test_skill_time_multiplier() -> None:
     required = (SkillRequirement(3, 1),)
     assert skills.time_multiplier(Activity.MANUFACTURING, required) == D("0.68") * D("0.96")
     assert skills.time_multiplier(Activity.REACTION, ()) == 1
+
+
+def test_relisting_pays_part_of_the_broker_fee_again() -> None:
+    from industrytool.engine.evaluate import MarketSettings, sale_costs
+    from industrytool.engine.formulas import relist_fee_share
+
+    # 50% + 6% per level of Advanced Broker Relations off: 20% of the fee at level V.
+    assert relist_fee_share(5, GAME.market) == D("0.20")
+    assert relist_fee_share(0, GAME.market) == D("0.50")
+    # 1.5% broker fee at Broker Relations V; two price changes add 2 x 20% of it.
+    _, broker, _ = sale_costs(D(1000), D(0), MarketSettings(relists_per_sale=D(2)), GAME)
+    assert broker == D(1000) * D("0.015") * D("1.4")
+    _, none, _ = sale_costs(D(1000), D(0), MarketSettings(), GAME)
+    assert none == D(15)
+    # Selling into buy orders: no order, no fee, no relists.
+    instant = MarketSettings(relists_per_sale=D(2), sell_with_order=False)
+    assert sale_costs(D(1000), D(0), instant, GAME)[1] == 0

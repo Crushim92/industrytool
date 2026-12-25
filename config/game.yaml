@@ -43,6 +43,11 @@ market:
   broker_fee_reduction_per_level: "0.003"
   broker_fee_reduction_per_faction_standing: "0.0003"
   broker_fee_reduction_per_corp_standing: "0.0002"
+  # Changing a sell order's price (relisting) costs broker% x new value x
+  # (1 - (50% + 6% x Advanced Broker Relations)), plus broker% on any price rise.
+  # Source: EVE University wiki "Trade"; CCP "Broker Relations".
+  relist_discount_base: "0.5"
+  relist_discount_per_advanced_broker_level: "0.06"
   # Upwell market: 0.5% + owner's fee; skills do not apply. Source: wiki "Tax".
   upwell_broker_fee_base: "0.005"
 

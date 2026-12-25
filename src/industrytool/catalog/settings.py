@@ -165,6 +165,10 @@ class MarketSettingsModel(_Model):
     sell_with_order: bool = True
     accounting_level: int = Field(default=5, ge=0, le=5)
     broker_relations_level: int = Field(default=5, ge=0, le=5)
+    advanced_broker_relations_level: int = Field(default=5, ge=0, le=5)
+    # Times a sell order's price is lowered before it sells, to stay on top of the
+    # undercutting; each costs part of the broker fee again.
+    relists_per_sale: Decimal = Field(default=Decimal(2), ge=0, le=100)
     faction_standing: Decimal = Decimal(0)
     corp_standing: Decimal = Decimal(0)
     shipping_per_m3: Decimal = Decimal(0)

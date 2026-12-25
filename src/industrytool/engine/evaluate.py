@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from industrytool.engine.build import BuildPlan, Decision, Flag, surplus_value
 from industrytool.engine.constants import GameConstants
-from industrytool.engine.formulas import broker_fee_rate, sales_tax_rate
+from industrytool.engine.formulas import broker_fee_rate, relist_fee_share, sales_tax_rate
 from industrytool.engine.pooled import PooledCost
 from industrytool.engine.types import Item
 
@@ -19,6 +19,10 @@ class MarketSettings:
     faction_standing: Decimal = Decimal(0)
     corp_standing: Decimal = Decimal(0)
     sell_with_order: bool = True  # False = sell instantly into buy orders (no broker fee)
+    # Times a sell order's price is expected to be lowered before it sells (keeping
+    # up with undercutting); each pays part of the broker fee again.
+    relists_per_sale: Decimal = Decimal(0)
+    advanced_broker_relations_level: int = 5
     # Hauling the product to market: ISK per m3 plus a share of its value.
     shipping_per_m3: Decimal = Decimal(0)
     shipping_collateral_rate: Decimal = Decimal(0)
@@ -80,17 +84,17 @@ class Evaluation:
 def sale_costs(
     revenue: Decimal, volume: Decimal, market: MarketSettings, constants: GameConstants
 ) -> tuple[Decimal, Decimal, Decimal]:
-    """Sales tax, broker fee and shipping for selling goods worth ``revenue``."""
+    """Sales tax, broker fee and shipping for selling goods worth ``revenue``.
+
+    The broker fee includes the expected relists (``market.relists_per_sale``).
+    """
     m = constants.market
     tax = revenue * sales_tax_rate(market.accounting_level, m)
-    broker = (
-        revenue
-        * broker_fee_rate(
-            market.broker_relations_level, market.faction_standing, market.corp_standing, m
-        )
-        if market.sell_with_order
-        else Decimal(0)
+    rate = broker_fee_rate(
+        market.broker_relations_level, market.faction_standing, market.corp_standing, m
     )
+    relists = market.relists_per_sale * relist_fee_share(market.advanced_broker_relations_level, m)
+    broker = revenue * rate * (1 + relists) if market.sell_with_order else Decimal(0)
     shipping = volume * market.shipping_per_m3 + revenue * market.shipping_collateral_rate
     return tax, broker, shipping
 
