@@ -291,3 +291,14 @@ def test_an_option_too_small_for_the_minimum_loses() -> None:
     big, small = cand(1, 10, m=1, max_steps=10), cand(1, 50, m=1, max_steps=1)
     assert best_variants([[small, big]], at_least(0, m=1)) == [0]
     assert best_variants([[small, big]], at_least(60, m=1)) == [1]  # 50 a cycle < 60
+
+
+def test_an_option_whose_one_step_is_over_the_item_cap_loses() -> None:
+    from industrytool.engine.allocate import best_variants
+
+    # A ship: one 10-run copy ties up 1000, over the 500 an item may use; a 1-run copy
+    # ties up 100. The big copy makes more per step, but can't be built at all.
+    ten = cand(1, 100, m=1, isk=1000, max_steps=2)
+    one = cand(1, 9, m=1, isk=100, max_steps=20)
+    assert best_variants([[ten, one]], limits(m=10, isk=1000, share="0.5")) == [1]
+    assert best_variants([[ten, one]], limits(m=10, isk=10**6, share="0.5")) == [0]

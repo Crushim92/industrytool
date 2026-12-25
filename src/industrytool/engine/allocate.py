@@ -206,9 +206,15 @@ def _option_rank(
 ) -> tuple[bool, Decimal, int]:
     """How ``group[i]`` ranks among its group's options (see ``best_variants``)."""
     c = group[i]
-    if c.profit <= 0 or c.max_steps <= 0:
+    if c.profit <= 0 or c.max_steps <= 0 or not _one_step_fits(c, limits):
         return (False, Decimal("-Infinity"), -i)
     return (limits.big_enough(c, c.max_steps), _score(c, weights, limits), -i)
+
+
+def _one_step_fits(c: Candidate, limits: Limits) -> bool:
+    """Whether one step of ``c`` fits the ISK an item may use: a 10-run copy of a
+    ship can tie up more than that, where a 1-run copy wouldn't."""
+    return c.capital <= limits.capital * limits.max_item_share
 
 
 def shrink(
