@@ -197,6 +197,26 @@ def test_limits_from_settings() -> None:
     assert lim.capital == 5_000_000_000 and lim.max_item_share == D("0.25")
 
 
+def test_the_least_profit_a_week_is_per_cycle_in_the_limits() -> None:
+    settings = Settings()
+    assert settings.weekly.min_profit_per_week == 100_000_000
+    settings.slots.cycle_days = D("3.5")
+    assert limits(settings).min_profit == 50_000_000  # half a week's
+
+
+def test_items_too_small_even_at_their_whole_market_are_counted() -> None:
+    from industrytool.web.weekly import SMALL, too_small
+
+    settings = Settings()
+    settings.weekly.min_profit_per_job = D(0)
+    settings.weekly.min_profit_per_week = D(500)
+    # 200 a step; item 1's market takes 3 steps (600), item 2's 1 step (200).
+    found = candidates([row(1), row(2, units_per_day=D(30))], settings)
+    found = too_small(found, limits(settings))
+    assert found.screened == {SMALL: 1}
+    assert [c.type_id for c in found.chosen] == [1, 2]  # still candidates
+
+
 def test_rescaled_multiplies_each_items_isk() -> None:
     found = candidates([row(1), row(2, cost=D(3000))], Settings())
     twice = rescaled(found, D(2))

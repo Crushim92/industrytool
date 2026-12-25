@@ -1489,6 +1489,9 @@ def _settings_from_form(form: Any, state: AppState) -> Settings:
             "min_days_traded": int(form.get("weekly_min_days_traded") or 20),
             "min_trend": dec("weekly_min_trend_pct", "60") / 100,
             "min_profit_per_job": dec("weekly_min_profit_per_job", "4000000").to_integral_value(),
+            "min_profit_per_week": dec(
+                "weekly_min_profit_per_week", "100000000"
+            ).to_integral_value(),
             "buy_intermediates": bool(form.get("weekly_buy_intermediates")),
         },
         blueprints={k: v.model_dump() for k, v in overrides.items()},

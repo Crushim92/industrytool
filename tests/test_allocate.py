@@ -174,3 +174,60 @@ def test_a_preference_reorders_but_keeps_profit() -> None:
     assert set(allocate(items, limits(m=1)).steps) == {2}
     chosen = allocate(items, limits(m=1), {1: D(2)})
     assert set(chosen.steps) == {1} and chosen.profit == 90
+
+
+# -- least profit per item ------------------------------------------------------------
+
+
+def at_least(profit: int, m: int = 0, isk: int = 10**12) -> Limits:
+    return Limits({M: m}, WEEK, D(isk), min_profit=D(profit))
+
+
+def test_an_item_whose_whole_market_makes_too_little_is_left_out() -> None:
+    # Item 1 is the best per slot-day but its market makes only 50 a cycle.
+    items = [cand(1, 10, m=1, max_steps=5), cand(2, 9, m=1)]  # item 2 fills the week: 63
+    assert allocate(items, at_least(0, m=1)).steps == {1: 5, 2: 2}
+    assert allocate(items, at_least(60, m=1)).steps == {2: 7}
+
+
+def test_an_item_cut_short_below_the_minimum_gives_way_to_bigger_ones() -> None:
+    # ISK for 10 steps. Item 1 ranks first and takes 8; item 2 gets the 2 left,
+    # making 18: under 50, so it's dropped and item 3 fills the gap instead.
+    items = [
+        cand(1, 10, isk=100, max_steps=8),
+        cand(2, 9, isk=100),
+        cand(3, 8, isk=100, max_steps=2),
+    ]
+    assert allocate(items, at_least(0, isk=1000)).steps == {1: 8, 2: 2}
+    assert allocate(items, at_least(50, isk=1000)).steps == {1: 8}
+    # Item 3 alone (16) is too small too; with a lower minimum it fits in.
+    assert allocate(items[::2], at_least(15, isk=1000)).steps == {1: 8, 3: 2}
+
+
+def test_shrinking_drops_items_cut_below_the_minimum() -> None:
+    from industrytool.engine.allocate import _total
+
+    items = [cand(1, 10, m=1), cand(2, 10, m=1)]
+    allocation = _total(items, {1: 20, 2: 8}, {})
+    assert shrink(allocation, items, D("0.5"), at_least(50, m=4)).steps == {1: 10}
+    assert shrink(allocation, items, D("0.5")).steps == {1: 10, 2: 4}
+
+
+def test_small_items_in_the_running_plan_are_dropped_first() -> None:
+    from industrytool.engine.allocate import limited_changes
+
+    items = [cand(t, 10, m=1) for t in (1, 2, 3, 4)]
+    # Items 1 and 2 make 10 and 20 a cycle, under the minimum of 50; the target drops
+    # them and adds item 4. One change: the smallest goes first.
+    current, target = {1: 1, 2: 2, 3: 6}, {3: 6, 4: 6}
+    result, changes = limited_changes(current, target, items, at_least(50, m=10), max_changes=1)
+    assert [(c.type_id, c.after) for c in changes] == [(1, 0)]
+    assert result.steps == {2: 2, 3: 6}
+    # With room for three: both small ones go, then the add.
+    _, changes = limited_changes(current, target, items, at_least(50, m=10), max_changes=3)
+    assert [(c.type_id, c.after) for c in changes] == [(1, 0), (2, 0), (4, 6)]
+    # An item built less for now on purpose isn't dropped for being small.
+    _, changes = limited_changes(
+        current, target, items, at_least(50, m=10), max_changes=3, protected={1}
+    )
+    assert (1, 0) not in [(c.type_id, c.after) for c in changes]

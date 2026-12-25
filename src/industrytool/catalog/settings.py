@@ -118,6 +118,9 @@ class WeeklySettings(_Model):
     # Profit from one manufacturing job of an invented item (one copy's runs): keeps
     # out items that need many installs for little profit.
     min_profit_per_job: Decimal = Field(default=Decimal(4_000_000), ge=0, le=MAX_ISK)
+    # Profit a week an item must make to be in the plan at all: below it, its jobs
+    # aren't worth a line on the to-do list.
+    min_profit_per_week: Decimal = Field(default=Decimal(100_000_000), ge=0, le=MAX_ISK)
     # Build the plan's components and composites, buy the reaction products below them:
     # far fewer reactions to run for a little less profit.
     buy_intermediates: bool = True

@@ -752,6 +752,7 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
     assert (weekly.max_price_premium, weekly.max_days_listed) == (D("1.1"), D(12))
     assert (weekly.min_days_traded, weekly.min_trend) == (20, D("0.6"))
     assert weekly.min_profit_per_job == 4_000_000
+    assert weekly.min_profit_per_week == 100_000_000
 
     # Changed, and the two boxes unticked.
     fields = dict(form_fields(client.get("/settings").text, "/settings"))
@@ -762,6 +763,7 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
         weekly_min_days_traded="25",
         weekly_min_trend_pct="50",
         weekly_min_profit_per_job="1000000",
+        weekly_min_profit_per_week="250000000",
     )
     client.post(
         "/settings",
@@ -773,6 +775,7 @@ def test_weekly_settings_round_trip(tmp_path: Path) -> None:
     assert (weekly.max_price_premium, weekly.max_days_listed) == (D("1.2"), 0)
     assert (weekly.min_days_traded, weekly.min_trend) == (25, D("0.5"))
     assert weekly.min_profit_per_job == 1_000_000
+    assert weekly.min_profit_per_week == 250_000_000
 
 
 def weekly_client(tmp_path: Path) -> TestClient:
@@ -782,6 +785,7 @@ def weekly_client(tmp_path: Path) -> TestClient:
     client = make_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]
     state.prices = replace(PRICES, units_per_day={fx.MOD_T2: D(50), fx.SHIP: D(20)})
+    state.settings.weekly.min_profit_per_week = D(0)  # the fixture's items make little
     state._evaluate_all()
     return client
 
@@ -981,6 +985,21 @@ def test_weekly_changes_to_the_standing_plan(tmp_path: Path) -> None:
     after = {i.type_id: i.units for i in state.projects().get(project.project_id).items}
     assert after[fx.MOD_T2] == best[fx.MOD_T2]
     assert after[fx.REACTION_OUT] == 3000  # kept
+
+
+def test_items_making_too_little_a_week_are_dropped_from_the_standing_plan(
+    tmp_path: Path,
+) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    assert "drop" not in text(client.get("/weekly").text)
+    # Now nothing makes enough a week to be worth building.
+    state.settings.weekly.min_profit_per_week = D(10**12)
+    page = text(client.get("/weekly").text)
+    assert "too little profit a week, even at your full market share" in page
+    assert page.count("drop: too little profit a week") == 2  # both items
+    assert "Apply these changes" in page
 
 
 def test_the_weekly_plan_invents_whole_copies(tmp_path: Path) -> None:

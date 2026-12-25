@@ -25,7 +25,7 @@ Pure: plain numbers in, plain numbers out.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -50,6 +50,13 @@ class Limits:
     max_item_share: Decimal = Decimal(1)  # of the capital, per item
     # Seconds between logins per kind; kinds left out start jobs whenever a slot frees.
     logins: Mapping[SlotKind, Decimal] = field(default_factory=dict)
+    # Least profit per cycle an item must make to be built at all: smaller items are
+    # a line on the to-do list for too little.
+    min_profit: Decimal = Decimal(0)
+
+    def big_enough(self, c: Candidate, steps: int) -> bool:
+        """Whether ``steps`` of ``c`` make at least the minimum profit a cycle."""
+        return c.profit * steps >= self.min_profit
 
     def capacity(self, kind: SlotKind) -> Decimal:
         return self.slots.get(kind, 0) * self.cycle
@@ -96,7 +103,27 @@ def allocate(
 
     ``preference`` multiplies an item's ranking score (not its profit), e.g. to favour
     items that fit a running operation; items not in it count 1.
+
+    Items whose whole market makes less than ``limits.min_profit`` are left out. An
+    item that gets less than it (slots or ISK ran out first) is dropped and the rest
+    filled again without it, so what it used goes to bigger items.
     """
+    pool = [c for c in candidates if limits.big_enough(c, c.max_steps)]
+    while True:
+        allocation = _fill(pool, limits, preference)
+        by_id = {c.type_id: c for c in pool}
+        small = {t for t, n in allocation.steps.items() if not limits.big_enough(by_id[t], n)}
+        if not small:
+            return allocation
+        pool = [c for c in pool if c.type_id not in small]
+
+
+def _fill(
+    candidates: Sequence[Candidate],
+    limits: Limits,
+    preference: Mapping[int, Decimal] | None = None,
+) -> Allocation:
+    """One greedy pass of ``allocate``."""
     weights = _scarcity(candidates, limits)
     prefer = preference or {}
     ranked = sorted(
@@ -134,9 +161,17 @@ def shrink(
     share: Decimal,
     limits: Limits | None = None,
 ) -> Allocation:
-    """``allocation`` with every item cut to ``share`` of its steps (rounded down)."""
+    """``allocation`` with every item cut to ``share`` of its steps (rounded down).
+
+    With ``limits``, an item cut below its minimum profit is dropped.
+    """
+    by_id = {c.type_id: c for c in candidates}
     steps = {t: int(n * share) for t, n in allocation.steps.items()}
-    kept = {t: n for t, n in steps.items() if n > 0}
+    kept = {
+        t: n
+        for t, n in steps.items()
+        if n > 0 and (limits is None or limits.big_enough(by_id[t], n))
+    }
     return _total(candidates, kept, allocation.limited_by, limits)
 
 
@@ -217,10 +252,13 @@ def limited_changes(
     candidates: Sequence[Candidate],
     limits: Limits,
     max_changes: int,
+    protected: Collection[int] = (),
 ) -> tuple[Allocation, tuple[Change, ...]]:
     """At most ``max_changes`` items moved from ``current`` towards ``target``.
 
-    Each round applies the change (an item set to its target steps) that most
+    Items making less than ``limits.min_profit`` that ``target`` drops are dropped
+    first, least profit first, except those in ``protected`` (built less for now on
+    purpose). Then each round applies the change (an item set to its target steps) that most
     reduces any overrun of the limits, or else most raises estimated profit
     without overrunning; if no single change helps, the best pair (so a drop
     can make room for an add). Items without a candidate can only be dropped,
@@ -233,6 +271,17 @@ def limited_changes(
     }
     pending = {t: n for t, n in pending.items() if t in by_id or n == 0}
     applied: list[Change] = []
+    small = sorted(
+        (by_id[t].profit * n, t)
+        for t, n in current.items()
+        if t in by_id
+        and t not in protected
+        and pending.get(t) == 0
+        and not limits.big_enough(by_id[t], n)
+    )
+    for _, t in small[:max_changes]:
+        applied.append(Change(t, current[t], pending.pop(t)))
+        working[t] = 0
 
     def state(steps: Mapping[int, int]) -> tuple[Decimal, Decimal]:
         return _overrun(steps, by_id, limits), _profit(steps, by_id)

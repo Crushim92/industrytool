@@ -269,7 +269,20 @@ def limits(settings: Settings) -> Limits:
         capital=settings.weekly.capital,
         max_item_share=settings.weekly.max_item_share,
         logins=slots.logins(),
+        min_profit=settings.weekly.min_profit_per_week * slots.cycle_days / 7,
     )
+
+
+SMALL = "too little profit a week, even at your full market share"
+
+
+def too_small(found: Candidates, lim: Limits) -> Candidates:
+    """``found`` with the candidates whose whole market makes less than the minimum
+    counted as screened out. They stay candidates, so a standing plan's can be dropped."""
+    n = sum(1 for c in found.chosen if not lim.big_enough(c, c.max_steps))
+    if not n:
+        return found
+    return replace(found, screened={**found.screened, SMALL: found.screened.get(SMALL, 0) + n})
 
 
 # -- checking a suggestion against the real planner and scheduler ---------------------
@@ -324,6 +337,7 @@ def suggest(
         found = with_sizes(found, state.weekly_sizes, settings)
     prefer = fit_preference(state, settings, found, standing) if standing else None
     lim = limits(settings)
+    found = too_small(found, lim)
     allocation = allocate(found.chosen, lim, prefer)
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
@@ -552,6 +566,7 @@ def standing_changes(
         found.chosen,
         limits(settings),
         settings.weekly.max_changes,
+        protected=cut_to,
     )
     units = {t: n * step[t] for t, n in allocation.steps.items()}
     units |= {t: usual[t] for t in unknown}
