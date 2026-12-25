@@ -746,9 +746,15 @@ def standing_changes(
     }
     current = {t: n for t, n in current.items() if n > 0}
     unknown = tuple(t for t in usual if t not in by_id)
+    # An item built less for unsold stock isn't grown back by a change while the
+    # stock is unsold: the ideal plan's market for it only has the surplus taken off.
+    aims = {
+        t: min(n, current.get(t, 0)) if t in cut_to else n
+        for t, n in target.allocation.steps.items()
+    }
     allocation, changes = limited_changes(
         current,
-        target.allocation.steps,
+        aims,
         found.chosen,
         limits(settings),
         settings.weekly.max_changes,

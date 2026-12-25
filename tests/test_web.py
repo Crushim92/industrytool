@@ -1195,6 +1195,30 @@ def test_unsold_stock_is_built_less_until_it_sells(tmp_path: Path) -> None:
     assert state.settings.weekly.usual_units == {}
 
 
+def test_a_change_doesnt_undo_a_cut_for_unsold_stock(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    project_id = state.settings.weekly.standing_project
+
+    def units() -> dict[int, int]:
+        return {i.type_id: i.units for i in state.projects().get(project_id).items}
+
+    assert units()[fx.MOD_T2] == 20
+    # The market grows tenfold: the ideal plan would build far more Damage Control IIs.
+    state.prices = replace(state.prices, units_per_day={fx.MOD_T2: D(500), fx.SHIP: D(20)})
+    state._evaluate_all()
+    # But 12 beyond the normal are unsold: this week it's built less, not more.
+    state.character_store().save(1, "Pilot", "o", [], "r")
+    state.snapshot_store().save("character", 1, "assets", [
+        {"item_id": 5, "location_id": fx.JITA_STATION, "location_flag": "Hangar",
+         "type_id": fx.MOD_T2, "quantity": 32, "is_singleton": False}], 1, read_by=1)  # fmt: skip
+    client.post("/weekly/apply")
+    assert units()[fx.MOD_T2] <= 10
+
+
 def test_a_project_always_builds_its_listed_inputs(tmp_path: Path) -> None:
     """A project's always-build list beats the settings' Always buy, for that project only."""
     from industrytool.catalog.planning import ProjectItem
