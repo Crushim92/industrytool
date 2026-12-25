@@ -156,3 +156,21 @@ def test_schedule_plan_refuses_too_many_jobs() -> None:
     planned = PlannedProject(plan=plan(inventions=(huge,)), sales=(), notes=())
     with pytest.raises(TooManyJobs, match="10,001 jobs"):  # the attempts and one copy job
         schedule_plan(planned, SlotSettings(**ANY_TIME), {})
+
+
+def test_each_items_isk_is_out_for_its_own_selling_time() -> None:
+    from industrytool.catalog.planning import ItemSale, PlannedProject
+    from industrytool.catalog.scheduling import schedule_plan
+    from industrytool.catalog.settings import SlotSettings
+
+    def sale(type_id: int, revenue: int) -> ItemSale:
+        return ItemSale(item(type_id), 1, None, D(revenue), D(revenue), D(0))
+
+    # 90% of the sales sell in 2 days, 10% (a slow item) in 9: with a batch a day,
+    # that's 3 and 10 batches out, 3.7 on average, not 10 for all of it.
+    planned = PlannedProject(plan=PLAN, sales=(sale(T2, 900), sale(COMPONENT, 100)), notes=())
+    slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1), **ANY_TIME)
+    result = schedule_plan(planned, slots, {T2: D(2), COMPONENT: D(9)})
+    assert result.peak_batches == 10  # the slowest item
+    assert result.capital_batches == D("0.9") * 3 + D("0.1") * 10
+    assert result.peak_capital == planned.cash_cost * D("3.7")

@@ -51,11 +51,15 @@ class PlanSchedule:
     cash_per_batch: Decimal
     sell_seconds: Decimal  # the longest days to sell among the items, in seconds
     no_history: tuple[int, ...]  # items with no days to sell (history not fetched)
-    peak_batches: int
+    peak_batches: int  # most batches out at once (the slowest item's selling counted)
+    # Batches out at once with each item's share of the cash out for its own selling
+    # time, not the slowest item's: one slow seller doesn't hold every item's ISK.
+    capital_batches: Decimal | None = None
 
     @property
     def peak_capital(self) -> Decimal:
-        return self.cash_per_batch * self.peak_batches
+        batches = self.capital_batches if self.capital_batches is not None else self.peak_batches
+        return self.cash_per_batch * batches
 
     @property
     def work_days(self) -> dict[SlotKind, Decimal]:
@@ -102,6 +106,27 @@ def schedule_plan(
         sell_seconds=sell_seconds,
         no_history=tuple(t for t, d in sell_days.items() if d is None),
         peak_batches=max(peak_overlap(out), batches_out(steady.lead + sell_seconds, cycle)),
+        capital_batches=_capital_batches(planned, sell_days, steady.lead, cycle),
+    )
+
+
+def _capital_batches(
+    planned: PlannedProject, sell_days: Mapping[int, Decimal | None], lead: Decimal, cycle: Decimal
+) -> Decimal | None:
+    """Batches out at once, each item's share of the cash counted for the lead time
+    plus its own days to sell. The share is by sales value, as the plan doesn't
+    split its purchases by item. None without sales to weigh by.
+    """
+    value = {s.item.type_id: s.revenue or Decimal(0) for s in planned.sales}
+    total = sum(value.values(), Decimal(0))
+    if total <= 0:
+        return None
+    return sum(
+        (
+            v / total * batches_out(lead + (sell_days.get(t) or Decimal(0)) * DAY, cycle)
+            for t, v in value.items()
+        ),
+        Decimal(0),
     )
 
 
