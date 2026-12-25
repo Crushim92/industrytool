@@ -609,15 +609,11 @@ class AppState:
             return settings
         settings = settings.model_copy(deep=True)
         if settings.blueprints_from_characters:
-            snapshots = self.snapshot_store()
-            lists = [
-                snapshots.load(s.kind, s.owner_id, s.dataset) or []
-                for s in snapshots.list()
-                if s.dataset == "blueprints" and s.fetched_at is not None
-            ]
             settings.character_blueprints = {
                 type_id: BlueprintOverride(me=me, te=te)
-                for type_id, (me, te) in character_blueprints.originals(lists).items()
+                for type_id, (me, te) in character_blueprints.originals(
+                    self._blueprint_lists()
+                ).items()
             }
         skills = self.character_skills()
         static = self.static
@@ -636,6 +632,26 @@ class AppState:
             settings.slots.reaction = counts[SlotKind.REACTION]
             settings.slots.science = counts[SlotKind.SCIENCE]
         return settings
+
+    def _blueprint_lists(self, dataset: str = "blueprints") -> list[list[dict[str, Any]]]:
+        """A dataset's lists as read from your characters and corporations."""
+        snapshots = self.snapshot_store()
+        return [
+            snapshots.load(s.kind, s.owner_id, s.dataset) or []
+            for s in snapshots.list()
+            if s.dataset == dataset and s.fetched_at is not None
+        ]
+
+    def owned_originals(self) -> dict[int, int]:
+        """Blueprint -> originals held: from the blueprint lists read from EVE, or seen
+        in copy, research and reaction jobs where that's more; else 1 if listed as owned."""
+        counts = character_blueprints.original_counts(self._blueprint_lists())
+        in_jobs = character_blueprints.originals_in_jobs(self._blueprint_lists("jobs"))
+        for bp_id, n in in_jobs.items():
+            counts[bp_id] = max(n, counts.get(bp_id, 0))
+        for bp_id in self.settings.owned_blueprints:
+            counts.setdefault(bp_id, 1)
+        return counts
 
     def apply_characters(self) -> None:
         """Save the characters' skills and slots into the settings, if they changed."""

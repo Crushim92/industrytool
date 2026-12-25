@@ -26,6 +26,7 @@ from pydantic import ValidationError
 from starlette.datastructures import QueryParams
 
 from industrytool.catalog import scheduling
+from industrytool.catalog.blueprint_needs import blueprint_needs
 from industrytool.catalog.catalog import Catalog
 from industrytool.catalog.facilities import SettingsError
 from industrytool.catalog.planning import (
@@ -755,9 +756,21 @@ def create_app(
                 schedule = schedule_plan(planned, state.settings.slots, days)
             except TooManyJobs as exc:
                 schedule_error = str(exc)
+        needs = (
+            blueprint_needs(
+                planned.plan,
+                catalog,
+                state.owned_originals(),
+                schedule.steady.schedule.placed if schedule else None,
+                state.settings.slots.logins(),
+            )
+            if planned is not None and catalog is not None
+            else []
+        )
         return render(
             request,
             "plan.html",
+            blueprints=needs,
             global_build_all=state.settings.build_all,
             projects=store.list(),
             project=current,

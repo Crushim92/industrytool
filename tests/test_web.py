@@ -68,6 +68,9 @@ def test_stock_project_and_plan(tmp_path: Path) -> None:
     assert "Damage Control II" in page
     assert "Invention" in page and "Build order" in page and "To buy" in page
     assert "Damage Control I Blueprint" in page  # what to copy for the invention
+    assert "Blueprints" in page and "copy for Damage Control II" in page
+    # Copied for the invention, and built from for the Damage Control I: research counts.
+    assert "copy for Damage Control II, build" in page and "research it" in page
     assert "Stock used" in page  # the pasted Damage Control I
     assert "Maximize profit" in page
     assert "Everything, one list" in page

@@ -172,6 +172,35 @@
 </section>
 {% endif %}
 
+{% if blueprints %}
+{% set missing = blueprints | selectattr('missing') | list %}
+{% set blueprints_cost = blueprints | sum(attribute='missing_cost') %}
+<section class="panel">
+  <h2>Blueprints</h2>
+  <p class="muted">The originals the jobs run from. An original is in one job at a time, until the job is
+    delivered, so "Needed" is the most jobs from it running at once in the schedule; with fewer, run its jobs
+    one after another. Owned counts the originals in your logged-in characters' and corporations' blueprint lists,
+    or seen in their copy, research and reaction jobs: a corporation's blueprint list needs the Director role to read
+    (see Characters), so originals it only builds from may show as missing.</p>
+  <table class="compact">
+    <tr><th>Blueprint</th><th>Used to</th><th class="num">Needed</th><th class="num">Owned</th><th class="num">Missing</th>
+      <th class="num" title="CCP's average traded price">Price</th><th>ME/TE</th></tr>
+    {% for b in blueprints %}
+      <tr><td>{{ b.name }}</td><td>{{ b.uses | join(', ') }}</td><td class="num">{{ b.needed }}</td>
+        <td class="num">{{ b.owned }}</td><td class="num {{ 'neg' if b.missing }}">{{ b.missing or '' }}</td>
+        <td class="num">{{ b.price | isk(0) if b.price is not none }}</td>
+        <td>{{ 'can\'t be researched' if b.formula else 'research it' if b.research_matters else 'doesn\'t matter (copied only)' }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if missing %}
+    {% set count = missing | sum(attribute='missing') %}
+    <p>Missing: <strong>{{ count }}</strong> original{{ 's' if count != 1 }}{% if blueprints_cost %}, about {{ blueprints_cost | isk(0) }}{% endif %}.</p>
+    <textarea rows="{{ [missing | length, 12] | min }}" class="multibuy" readonly onclick="this.select()">{% for b in missing %}{{ b.name }} {{ b.missing }}
+{% endfor %}</textarea>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="panel">
   <h2>Build order</h2>
   <table class="compact">
