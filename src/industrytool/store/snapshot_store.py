@@ -25,6 +25,7 @@ class Snapshot:
     fetched_at: float | None  # None: never read successfully
     read_by: int | None  # the character whose login read it
     problem: str
+    modified_at: float | None = None  # when EVE made the data; None: not known
 
 
 class SnapshotStore:
@@ -34,15 +35,23 @@ class SnapshotStore:
         migrate(conn, APP_MIGRATIONS)
 
     def save(
-        self, kind: str, owner_id: int, dataset: str, data: Any, rows: int, read_by: int
+        self,
+        kind: str,
+        owner_id: int,
+        dataset: str,
+        data: Any,
+        rows: int,
+        read_by: int,
+        modified_at: float | None = None,
     ) -> None:
         self._db.execute(
             """
             INSERT OR REPLACE INTO snapshots
-                (kind, owner_id, dataset, json, rows, fetched_at, read_by, problem)
-            VALUES (?, ?, ?, ?, ?, ?, ?, '')
+                (kind, owner_id, dataset, json, rows, fetched_at, read_by, problem,
+                 modified_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, '', ?)
             """,
-            (kind, owner_id, dataset, json.dumps(data), rows, self._clock(), read_by),
+            (kind, owner_id, dataset, json.dumps(data), rows, self._clock(), read_by, modified_at),
         )
 
     def save_problem(
@@ -61,7 +70,7 @@ class SnapshotStore:
     def list(self) -> list[Snapshot]:
         rows = self._db.execute(
             """
-            SELECT kind, owner_id, dataset, rows, fetched_at, read_by, problem
+            SELECT kind, owner_id, dataset, rows, fetched_at, read_by, problem, modified_at
             FROM snapshots ORDER BY kind, owner_id, dataset
             """
         )

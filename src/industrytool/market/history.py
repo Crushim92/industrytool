@@ -17,7 +17,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -27,6 +27,9 @@ from industrytool.esi.client import EsiError
 # Averages over the last LONG_DAYS days, and a shorter RECENT_DAYS for the trend.
 LONG_DAYS = 30
 RECENT_DAYS = 7
+# EVE adds a finished day to the history at about 11:05 UTC on the next one (the routes'
+# Last-Modified times are 11:03 to 11:06, seen 2026-12-23); a little later to be safe.
+PUBLISHED = timedelta(hours=11, minutes=10)
 
 
 @dataclass(frozen=True)
@@ -47,10 +50,17 @@ class HistoryStats:
         return self.recent_units_per_day / self.units_per_day
 
 
+def published_before(now: datetime) -> date:
+    """The day (UTC) before which every day is in EVE's history at ``now``: today, or
+    yesterday until today's update."""
+    return (now - PUBLISHED).date()
+
+
 def summarize(type_id: int, entries: Iterable[Mapping[str, Any]], today: date) -> HistoryStats:
     """Average daily sales from ESI history entries, as of ``today`` (UTC).
 
-    Only complete days count: the window is the LONG_DAYS days before today.
+    Only complete days count: the window is the LONG_DAYS days before today. Before
+    EVE's daily update yesterday is missing too: pass ``published_before``.
     Days missing from the history had no trades and count as zero, so an item
     that sold 300 units on one day of the month sells 10 a day, not 300.
     """

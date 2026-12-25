@@ -53,7 +53,10 @@ def test_databases_are_readable_by_their_owner_only(tmp_path: Path) -> None:
     path.parent.chmod(0o775)
     connect(path).execute("CREATE TABLE t (x)")
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    # A folder that was there already may be shared: only one the app makes is closed.
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o775
+    connect(tmp_path / "made" / "app.sqlite3").close()
+    assert stat.S_IMODE((tmp_path / "made").stat().st_mode) == 0o700
     wal = path.with_name(path.name + "-wal")
     assert not wal.exists() or stat.S_IMODE(wal.stat().st_mode) == 0o600
 

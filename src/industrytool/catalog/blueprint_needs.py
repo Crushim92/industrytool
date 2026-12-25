@@ -69,6 +69,8 @@ def blueprint_needs(
         by_prefix[f"copy:{inv.item.type_id}"] = source
         uses[source].append(f"copy for {inv.item.name}")
     for step in plan.steps:
+        if not step.runs_per_job:
+            continue  # all from stock: no job runs
         type_id = step.item.type_id
         if step.activity == "manufacturing" and type_id in invented:
             continue  # built from the invented copies

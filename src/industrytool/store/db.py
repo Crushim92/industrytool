@@ -36,14 +36,16 @@ def connect(path: Path | str, *, read_only: bool = False) -> sqlite3.Connection:
 
 
 def owner_only(path: Path) -> None:
-    """Make a database file, its WAL files and its folder readable by this user only.
+    """Make a database file and its WAL files readable by this user only, and its folder
+    too if it's made here (one that was there already may be shared with others).
 
     The app database holds characters' login tokens. SQLite creates the -wal and -shm
     files with the database file's mode, so creating it 0600 covers them too; files
     made by older versions are tightened here.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.parent.chmod(0o700)
+    if not path.parent.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.chmod(0o700)
     path.touch(mode=0o600, exist_ok=True)
     for file in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         if file.exists():

@@ -1,6 +1,7 @@
 """Blueprint originals from characters' and corporations' blueprint lists (ESI).
 
-ESI marks an original with ``quantity`` -1 (a copy is -2) and ``runs`` -1. Of
+ESI marks an original with ``quantity`` -1 and a copy with -2; a positive ``quantity``
+is a stack of originals fresh from the market, never used (ESI's route description). Of
 several originals of one blueprint, the best counts: highest ME, then TE.
 Copies are left out: the steady-state plan invents its T2 copies anyway.
 """
@@ -13,12 +14,18 @@ from typing import Any
 ORIGINAL = -1
 
 
+def _originals(bp: dict[str, Any]) -> int:
+    """How many originals an entry of a blueprint list is; 0 for a copy."""
+    quantity = int(bp.get("quantity", 0))
+    return 1 if quantity == ORIGINAL else max(0, quantity)
+
+
 def originals(blueprint_lists: Iterable[Iterable[dict[str, Any]]]) -> dict[int, tuple[int, int]]:
     """Blueprint type ID -> (ME, TE) of the best original held."""
     best: dict[int, tuple[int, int]] = {}
     for listing in blueprint_lists:
         for bp in listing:
-            if int(bp.get("quantity", 0)) != ORIGINAL:
+            if not _originals(bp):
                 continue
             type_id = int(bp["type_id"])
             me_te = (int(bp["material_efficiency"]), int(bp["time_efficiency"]))
@@ -31,9 +38,9 @@ def original_counts(blueprint_lists: Iterable[Iterable[dict[str, Any]]]) -> dict
     counts: dict[int, int] = {}
     for listing in blueprint_lists:
         for bp in listing:
-            if int(bp.get("quantity", 0)) == ORIGINAL:
+            if n := _originals(bp):
                 type_id = int(bp["type_id"])
-                counts[type_id] = counts.get(type_id, 0) + 1
+                counts[type_id] = counts.get(type_id, 0) + n
     return counts
 
 

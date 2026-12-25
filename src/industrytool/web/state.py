@@ -55,7 +55,12 @@ from industrytool.esi.client import CircuitOpenError, EsiError
 from industrytool.esi.sso import LoginRefused, LoginStarts, Sso
 from industrytool.market import ledger
 from industrytool.market.data import MarketStore
-from industrytool.market.history import RateLimiter, days_to_sell, fetch_history
+from industrytool.market.history import (
+    RateLimiter,
+    days_to_sell,
+    fetch_history,
+    published_before,
+)
 from industrytool.market.sales import OwnSales, SellOrder, own_sales, sell_orders
 from industrytool.market.signals import MarketSignals, market_signals
 from industrytool.sde import SdeSync
@@ -67,7 +72,7 @@ from industrytool.store.character_store import CharacterStore
 from industrytool.store.location_store import LocationStore
 from industrytool.store.project_store import Project, ProjectStore
 from industrytool.store.settings_store import SettingsStore
-from industrytool.store.snapshot_store import SnapshotStore
+from industrytool.store.snapshot_store import Snapshot, SnapshotStore
 from industrytool.store.stock_store import StockStore
 from industrytool.store.wallet_store import WalletStore
 
@@ -218,6 +223,8 @@ class AppState:
         self.esi_transport: httpx.BaseTransport | None = None
         self._sso: Sso | None = None
         self.sessions = Sessions(self.sso, self.character_store)
+        # Kept between runs: CCP's limit is per minute, whichever run made the calls.
+        self._history_limiter = RateLimiter(config.history.requests_per_minute)
         self._stop = threading.Event()
         self.load_static()
         self.load_prices()
@@ -256,6 +263,30 @@ class AppState:
     def snapshot_store(self) -> SnapshotStore:
         return SnapshotStore(connect(self.db_path))
 
+    def current_snapshots(self) -> list[Snapshot]:
+        """The reads that count: of logged-in characters, and of the corporations they're
+        in now. One of a character removed or a corporation left doesn't."""
+        characters = self.character_store().list()
+        owners = {(CHARACTER, c.character_id) for c in characters}
+        owners |= {(CORPORATION, c.corporation_id) for c in characters if c.corporation_id}
+        return [s for s in self.snapshot_store().list() if (s.kind, s.owner_id) in owners]
+
+    def drop_old_snapshots(self) -> None:
+        """Delete the reads that don't count any more (see ``current_snapshots``)."""
+        snapshots = self.snapshot_store()
+        keep = {(s.kind, s.owner_id) for s in self.current_snapshots()}
+        for kind, owner_id in {(s.kind, s.owner_id) for s in snapshots.list()} - keep:
+            snapshots.delete_owner(kind, owner_id)
+
+    def remove_character(self, character_id: int) -> None:
+        """Forget a character's login and data, and what plans took from them. With no
+        character left, the skill levels and slot counts stay as they last were."""
+        self.character_store().delete(character_id)
+        self.sessions.forget(character_id)
+        self.drop_old_snapshots()
+        self.sync_stock()
+        self.apply_characters()
+
     def wallet_store(self) -> WalletStore:
         return WalletStore(connect(self.db_path))
 
@@ -293,7 +324,7 @@ class AppState:
         snapshots = self.snapshot_store()
         return [
             snapshots.load(s.kind, s.owner_id, s.dataset) or []
-            for s in snapshots.list()
+            for s in self.current_snapshots()
             if s.kind == kind and s.dataset == dataset and s.fetched_at is not None
         ]
 
@@ -484,10 +515,13 @@ class AppState:
                         store.set_problem(
                             login.character_id, "EVE refused the login: log in again."
                         )
+                    except esi_characters.NotLoggedIn:
+                        pass  # removed while this ran
             self._name_locations(esi, set(self.hangars()))
         finally:
             esi.close()
             cache.close()
+        self.drop_old_snapshots()  # a character removed meanwhile, or a corporation left
         self.record_wallets()
         self.sync_stock()
         self.apply_characters()
@@ -513,7 +547,7 @@ class AppState:
             for login in [None, *readers]:
                 try:
                     found = character_data.location_name(esi, location_id, login)
-                except (LoginRefused, EsiError):
+                except (LoginRefused, EsiError, esi_characters.NotLoggedIn):
                     found = None
                 if found:
                     break
@@ -525,7 +559,7 @@ class AppState:
         snapshots = self.snapshot_store()
         lists = [
             snapshots.load(s.kind, s.owner_id, s.dataset)
-            for s in snapshots.list()
+            for s in self.current_snapshots()
             if s.dataset == "assets" and s.fetched_at is not None
         ]
         hangars = hangar_stock(a for a in lists if a)
@@ -542,11 +576,16 @@ class AppState:
         """Your characters' jobs, from the last read (see stock.jobs)."""
         snapshots = self.snapshot_store()
         static = self.static
+        current = self.current_snapshots()
+        assets_at = {(s.kind, s.owner_id): s.modified_at for s in current if s.dataset == "assets"}
 
         def loaded(kind: str) -> list[list[dict[str, Any]]]:
             return [
-                snapshots.load(s.kind, s.owner_id, s.dataset) or []
-                for s in snapshots.list()
+                [
+                    {**job, "assets_modified_at": assets_at.get((s.kind, s.owner_id))}
+                    for job in snapshots.load(s.kind, s.owner_id, s.dataset) or []
+                ]
+                for s in current
                 if s.kind == kind and s.dataset == "jobs" and s.fetched_at is not None
             ]
 
@@ -567,7 +606,7 @@ class AppState:
         snapshots = self.snapshot_store()
         return [
             snapshots.load(s.kind, s.owner_id, s.dataset) or {}
-            for s in snapshots.list()
+            for s in self.current_snapshots()
             if s.kind == CHARACTER and s.dataset == "skills" and s.fetched_at is not None
         ]
 
@@ -594,7 +633,7 @@ class AppState:
             return None
         characters = crew.characters(reads, catalog.static.type_id)
         jobs = crew.routine_jobs(routine, planned.plan, catalog)
-        return assign(jobs, characters, catalog.settings.slots.cycle_days * DAY)
+        return assign(jobs, characters, routine.cycle_days * DAY)
 
     def with_characters(self, settings: Settings) -> Settings:
         """``settings`` with skills and slots from the characters, where it asks for
@@ -638,7 +677,7 @@ class AppState:
         snapshots = self.snapshot_store()
         return [
             snapshots.load(s.kind, s.owner_id, s.dataset) or []
-            for s in snapshots.list()
+            for s in self.current_snapshots()
             if s.dataset == dataset and s.fetched_at is not None
         ]
 
@@ -708,7 +747,13 @@ class AppState:
             )
             return
         snapshots.save(
-            kind, owner_id, dataset.name, data, character_data.count(data), login.character_id
+            kind,
+            owner_id,
+            dataset.name,
+            data,
+            character_data.count(data),
+            login.character_id,
+            character_data.modified_at(esi, login, dataset, owner_id),
         )
 
     def start_evaluate(self) -> bool:
@@ -777,8 +822,8 @@ class AppState:
                 store,
                 region,
                 queue,
-                RateLimiter(cfg.requests_per_minute),
-                today=lambda: datetime.now(UTC).date(),
+                self._history_limiter,
+                today=lambda: published_before(datetime.now(UTC)),
                 progress=progress,
             )
         finally:

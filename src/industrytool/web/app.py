@@ -530,9 +530,13 @@ def create_app(
         settings.runs[type_id] = max(1, min(runs, MAX_RUNS))
         result, _ = state.evaluate_one(type_id)
         if result is not None and result.evaluation is not None and me != "" and te != "":
-            bp_id = result.evaluation.plan.blueprint_type_id
+            plan = result.evaluation.plan
+            bp_id = plan.blueprint_type_id
+            # The panel shows the ME/TE in use, maybe from your character's original.
+            # Sent back unchanged, it isn't set by hand: later research still counts.
+            by_hand = bp_id in settings.blueprints or (int(me), int(te)) != (plan.me, plan.te)
             invented = bool(state.static and state.static.inventors.get(bp_id))
-            if not invented:  # invented copies get ME/TE from the decryptor
+            if by_hand and not invented:  # invented copies get ME/TE from the decryptor
                 settings.blueprints[bp_id] = BlueprintOverride(me=int(me), te=int(te))
         state.save_settings(settings)
         return RedirectResponse("/" + (f"?{back}" if back else ""), status_code=303)
@@ -1209,9 +1213,7 @@ def create_app(
 
     @app.post("/characters/{character_id}/delete")
     def character_delete(character_id: int) -> Response:
-        state.character_store().delete(character_id)
-        state.snapshot_store().delete_owner(CHARACTER, character_id)
-        state.sessions.forget(character_id)
+        state.remove_character(character_id)
         return RedirectResponse("/characters", status_code=303)
 
     @app.get("/settings", response_class=HTMLResponse)

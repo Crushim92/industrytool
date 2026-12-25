@@ -1462,7 +1462,7 @@ def test_character_login(tmp_path: Path) -> None:
 
     client.post(f"/characters/{fake.character_id}/delete")
     assert state.character_store().list() == []
-    assert {s.kind for s in state.snapshot_store().list()} == {"corporation"}
+    assert state.snapshot_store().list() == []  # its corporation's too: no member left
 
 
 def test_characters_are_read_regularly(tmp_path: Path) -> None:

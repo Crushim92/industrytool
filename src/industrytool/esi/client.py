@@ -203,6 +203,20 @@ class EsiClient:
         )
         return EsiResponse(response.json(), headers, False, expires_at)
 
+    def cached_modified(
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        login: Login | None = None,
+    ) -> float | None:
+        """When EVE made the stored copy of a resource (its ``Last-Modified``), or None."""
+        key = _cache_key(path, params)
+        if login is not None:
+            key = f"character:{login.character_id} {key}"
+        entry = self._cache.get(key)
+        return _parse_http_date(entry.last_modified) if entry is not None else None
+
     def get_all_pages(
         self,
         path: str,

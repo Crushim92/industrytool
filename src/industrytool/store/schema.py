@@ -126,4 +126,6 @@ APP_MIGRATIONS = (
         CREATE INDEX wallet_journal_date ON wallet_journal (date);
         """,
     ),
+    # When EVE made the data, by its Last-Modified: assets are up to an hour old when read.
+    Migration(12, "ALTER TABLE snapshots ADD COLUMN modified_at REAL"),
 )

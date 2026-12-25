@@ -4,7 +4,8 @@ A plan built every cycle overlaps itself: this week's reactions start while
 last week's components build and the week before's items finish. The
 scheduler (engine.schedule.steady_state) simulates several cycles from empty;
 the routine is the jobs that start in one cycle once that has settled, grouped
-by day and by what they make.
+by day and by what they make. When a cycle isn't a whole number of login intervals
+(3.5 days with weekly logins), the cycles differ: it covers as many as repeat.
 
 Pure: plan and slots in, days out.
 """
@@ -13,9 +14,10 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from decimal import Decimal
+from fractions import Fraction
 
 from industrytool.engine.plan import ProductionPlan
 from industrytool.engine.plan_schedule import plan_jobs, science_runs
@@ -23,6 +25,8 @@ from industrytool.engine.schedule import SlotKind, SteadyState, steady_state
 
 DAY = Decimal(86400)
 MAX_BATCHES = 10  # batches simulated at most, for very long chains
+# Cycles shown at most until the logins repeat; past this, one cycle is shown alone.
+MAX_CYCLES = 4
 
 
 @dataclass(frozen=True)
@@ -65,9 +69,10 @@ class RoutineDay:
 @dataclass(frozen=True)
 class Routine:
     days: tuple[RoutineDay, ...]  # only days with something to start
-    cycle_days: int
+    cycle_days: Decimal  # days covered: one cycle, or the few that repeat together
     batch_days: Decimal  # one batch, first job to last, once settled
     settled: bool  # the simulation reached a repeating week
+    repeats: bool = True  # False: cycles differ for too long to show; this is one of them
 
     def jobs(self, kind: SlotKind) -> int:
         return sum(day.jobs(kind) for day in self.days)
@@ -86,12 +91,27 @@ def routine(
     science_job = (logins or {}).get(SlotKind.SCIENCE)
     batch = plan_jobs(plan, science_job)
     steady = steady_state(batch, slots, cycle, logins=logins)
+    kinds = {job.kind for job in batch if job.kind is not None}
+    cycles = _cycles_until_repeat(cycle, [v for k, v in (logins or {}).items() if k in kinds])
+    if 1 < cycles <= MAX_CYCLES:
+        # From a common start of cycles and logins, after every stage has got going.
+        before = max(1, math.ceil(steady.lead / (cycle * cycles))) * cycles
+        steady = steady_state(batch, slots, cycle, batches=before + cycles + 1, logins=logins)
+        return _week(plan, steady, cycle, science_job, cycles)
     # A batch longer than two cycles overlaps more than the default run shows: simulate
     # enough cycles that the measured one has every stage of every batch in it.
     wanted = min(MAX_BATCHES, max(4, math.ceil(steady.lead / cycle) + 2))
     if wanted > steady.batches:
         steady = steady_state(batch, slots, cycle, batches=wanted, logins=logins)
-    return _week(plan, steady, cycle, science_job)
+    return replace(_week(plan, steady, cycle, science_job), repeats=cycles == 1)
+
+
+def _cycles_until_repeat(cycle: Decimal, logins: Iterable[Decimal]) -> int:
+    """Fewest cycles that are a whole number of every login interval (0: no interval)."""
+    # n cycles are a whole number of intervals when n is a multiple of the numerator of
+    # interval / cycle in lowest terms.
+    ratios = [Fraction(every) / Fraction(cycle) for every in logins if every]
+    return math.lcm(1, *(ratio.numerator for ratio in ratios))
 
 
 def _runs(
@@ -109,12 +129,16 @@ def _runs(
 
 
 def _week(
-    plan: ProductionPlan, steady: SteadyState, cycle: Decimal, science_job: Decimal | None
+    plan: ProductionPlan,
+    steady: SteadyState,
+    cycle: Decimal,
+    science_job: Decimal | None,
+    cycles: int = 1,
 ) -> Routine:
+    """The jobs started in the ``cycles`` cycles before the last batch's."""
     runs = _runs(plan, science_job)
-    start = cycle * (steady.batches - 2)
-    end = start + cycle
-    measured = steady.batches - 2  # the batch released at ``start``
+    start = cycle * (steady.batches - 1 - cycles)
+    end = start + cycle * cycles
     grouped: dict[tuple[int, SlotKind, str, int], list[tuple[int | None, Decimal]]] = defaultdict(
         list
     )
@@ -128,7 +152,7 @@ def _week(
         _, activity, type_id, n = job.key.split(":")
         per_job = runs.get((activity, int(type_id)))
         job_runs = per_job[int(n)] if per_job is not None and int(n) < len(per_job) else None
-        age = measured - job.batch
+        age = int(placed.start // cycle) - job.batch  # from the batch released that cycle
         grouped[(day, job.kind, job.label, age)].append((job_runs, job.seconds))
         started[day].append(
             RoutineJob(
@@ -160,7 +184,7 @@ def _week(
     )
     return Routine(
         days=days,
-        cycle_days=int(cycle // DAY),
+        cycle_days=cycle * cycles / DAY,
         batch_days=steady.lead / DAY,
         settled=steady.keeps_up,
     )

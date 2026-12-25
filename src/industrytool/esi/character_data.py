@@ -85,6 +85,14 @@ def read(esi: EsiClient, login: Login, dataset: Dataset, owner_id: int) -> Any:
     return esi.get(path, dataset.params or None, login=login).data
 
 
+def modified_at(esi: EsiClient, login: Login, dataset: Dataset, owner_id: int) -> float | None:
+    """When EVE made the data just read, or None if it didn't say."""
+    if dataset.by_division:
+        return None
+    params = {**dataset.params, "page": 1} if dataset.paged else dataset.params or None
+    return esi.cached_modified(dataset.path.format(id=owner_id), params, login=login)
+
+
 def count(data: Any) -> int:
     """Entries in a dataset: list items, or a character's skills."""
     if isinstance(data, dict):

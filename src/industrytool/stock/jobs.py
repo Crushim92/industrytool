@@ -3,7 +3,9 @@
 A character's list holds the jobs it installed for itself; a corporation's holds
 every member's, kept here to the ones your characters installed. EVE keeps about 90
 days of finished jobs. A job ends ``delivered`` once its output is collected (then
-the output is in the assets), or sits finished until then.
+the output is in the assets), or sits finished until then. EVE's asset lists lag its
+job lists by up to an hour, so output delivered since the asset list was made isn't in
+it yet.
 """
 
 from __future__ import annotations
@@ -37,6 +39,8 @@ class Job:
     end: datetime
     location_id: int  # the station or structure it runs in
     installer_id: int
+    # Delivered, but after the asset list was made: the output isn't in it yet.
+    missing_from_assets: bool = False
 
     def finished_by(self, when: datetime) -> bool:
         return self.status in FINISHED or (self.status in NOT_DELIVERED and self.end <= when)
@@ -57,7 +61,8 @@ def parse_jobs(
     units_per_run: Callable[[int, Activity], int | None],
 ) -> list[Job]:
     """Your jobs, each once. ``units_per_run(blueprint type, activity)`` gives a
-    manufacturing or reaction blueprint's output per run."""
+    manufacturing or reaction blueprint's output per run. A job's ``assets_modified_at``
+    (added to ESI's entry) is when its owner's asset list was made, where known."""
     raw: dict[int, dict[str, Any]] = {}
     for listing in character_jobs:
         for j in listing:
@@ -82,16 +87,19 @@ def parse_jobs(
                 end=_when(j["end_date"]),
                 location_id=int(j.get("location_id") or j.get("station_id") or j["facility_id"]),
                 installer_id=int(j["installer_id"]),
+                missing_from_assets=_delivered_since(j, j.get("assets_modified_at")),
             )
         )
     return sorted(jobs, key=lambda job: job.end)
 
 
 def on_the_way(jobs: Iterable[Job]) -> dict[int, Counter[int]]:
-    """Location -> type -> units that running or uncollected jobs will deliver there."""
+    """Location -> type -> units that running or uncollected jobs will deliver there,
+    and those just delivered that the asset list doesn't show yet."""
     result: dict[int, Counter[int]] = {}
     for job in jobs:
-        if job.status in NOT_DELIVERED and job.units and job.product_type_id is not None:
+        coming = job.status in NOT_DELIVERED or job.missing_from_assets
+        if coming and job.units and job.product_type_id is not None:
             result.setdefault(job.location_id, Counter())[job.product_type_id] += job.units
     return result
 
@@ -119,6 +127,13 @@ def week_report(jobs: Iterable[Job], since: datetime, until: datetime) -> WeekRe
         elif job.start <= until < job.end:
             running[job.kind] += 1
     return WeekReport(since, until, finished, running, made)
+
+
+def _delivered_since(job: dict[str, Any], assets_modified_at: float | None) -> bool:
+    completed = job.get("completed_date")
+    if job["status"] != "delivered" or not completed or assets_modified_at is None:
+        return False
+    return _when(completed).timestamp() > assets_modified_at
 
 
 def _when(raw: str) -> datetime:
