@@ -174,3 +174,14 @@ def test_each_items_isk_is_out_for_its_own_selling_time() -> None:
     assert result.peak_batches == 10  # the slowest item
     assert result.capital_batches == D("0.9") * 3 + D("0.1") * 10
     assert result.peak_capital == planned.cash_cost * D("3.7")
+
+
+def test_hauling_the_purchases_in_is_isk_tied_up_too() -> None:
+    from industrytool.catalog.planning import PlannedProject
+    from industrytool.catalog.scheduling import schedule_plan
+    from industrytool.catalog.settings import SlotSettings
+
+    planned = PlannedProject(plan=PLAN, sales=(), notes=(), shipping_in=D(500))
+    slots = SlotSettings(manufacturing=1, reaction=2, science=3, cycle_days=D(1), **ANY_TIME)
+    result = schedule_plan(planned, slots, {T2: D(2)})
+    assert result.cash_per_batch == planned.cash_cost + 500

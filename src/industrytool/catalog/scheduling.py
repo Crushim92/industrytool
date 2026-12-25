@@ -4,7 +4,7 @@ The project is treated as one cycle's batch (normally a week's), released
 every cycle. engine.schedule places its jobs over a few cycles to see the
 settled state.
 
-Capital: each batch's cash (purchases, order depth and job fees) is out from
+Capital: each batch's cash (purchases, order depth, job fees and hauling in) is out from
 its release until its last item is sold: the batch's finish plus the longest
 days to sell among its items. The peak is the most batches out at once times
 one batch's cash: a batch out for N cycles overlaps N, as one starts every
@@ -102,7 +102,7 @@ def schedule_plan(
     return PlanSchedule(
         steady=steady,
         slots=counts,
-        cash_per_batch=planned.cash_cost,
+        cash_per_batch=planned.cash_cost + planned.shipping_in,  # paid before anything sells
         sell_seconds=sell_seconds,
         no_history=tuple(t for t, d in sell_days.items() if d is None),
         peak_batches=max(peak_overlap(out), batches_out(steady.lead + sell_seconds, cycle)),
