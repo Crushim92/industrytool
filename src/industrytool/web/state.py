@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from industrytool import __version__
-from industrytool.catalog import character_blueprints, character_skills
+from industrytool.catalog import character_blueprints, character_skills, crew
 from industrytool.catalog.catalog import Catalog, CatalogEntry, ItemResult, Prices
 from industrytool.catalog.planning import (
     PlannedProject,
@@ -33,8 +33,10 @@ from industrytool.catalog.planning import (
 from industrytool.catalog.settings import MAX_RUNS, BlueprintOverride, PriceSide, Settings
 from industrytool.catalog.static import StaticData
 from industrytool.config import Config, load_game_constants
+from industrytool.engine.assign import Assignment, assign
 from industrytool.engine.build import Decision, Flag
 from industrytool.engine.constants import GameConstants
+from industrytool.engine.routine import Routine
 from industrytool.engine.schedule import SlotKind
 from industrytool.engine.slots import DAY, slot_use
 from industrytool.engine.types import Activity
@@ -568,6 +570,31 @@ class AppState:
             for s in snapshots.list()
             if s.kind == CHARACTER and s.dataset == "skills" and s.fetched_at is not None
         ]
+
+    def character_skill_reads(self) -> list[tuple[int, str, dict[str, Any]]]:
+        """(character id, name, last skill read) of each character whose skills were read."""
+        snapshots = self.snapshot_store()
+        read = {
+            s.owner_id
+            for s in snapshots.list()
+            if s.kind == CHARACTER and s.dataset == "skills" and s.fetched_at is not None
+        }
+        return [
+            (c.character_id, c.name, snapshots.load(CHARACTER, c.character_id, "skills") or {})
+            for c in self.character_store().list()
+            if c.character_id in read
+        ]
+
+    def assign_routine(self, planned: PlannedProject, routine: Routine) -> Assignment | None:
+        """The routine's jobs given to the characters (engine.assign); None without
+        static data or any character's skills."""
+        reads = self.character_skill_reads()
+        catalog = self.catalog(assume_owned=True)
+        if not reads or catalog is None:
+            return None
+        characters = crew.characters(reads, catalog.static.type_id)
+        jobs = crew.routine_jobs(routine, planned.plan, catalog)
+        return assign(jobs, characters, catalog.settings.slots.cycle_days * DAY)
 
     def with_characters(self, settings: Settings) -> Settings:
         """``settings`` with skills and slots from the characters, where it asks for

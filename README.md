@@ -14,7 +14,9 @@ Then it plans builds from your stockpiles.
   reprice, and what's left over. **Week done** starts the next week.
 - **Weekly plan:** suggests a weekly operation that fits your ISK and job slots, and shows how
   each item's market (and your own sales) is doing, so items can be rotated out.
-- **Daily jobs:** what to start on each day of the week once the operation is running.
+- **Daily jobs:** what to start on each day of the week once the operation is running, by slot
+  or by character: each job goes to a logged-in character with a free slot and the blueprint's
+  skills, invention to your best inventor, each character at one facility where possible.
 - **Results:** what your characters' wallets say you made each week (sales, purchases, broker
   fees, sales tax, job fees, contracts, net), and each item's sales against the weekly plan's
   forecast. Needs a character login; the history grows beyond EVE's 30 days while the app runs.

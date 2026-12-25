@@ -1,9 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Daily jobs · The Black Book{% endblock %}
+{% macro runs(each) -%}
+  {%- if each -%}
+    {%- set first = each[0] -%}
+    {%- if each | select('ne', first) | list -%}{{ each | join(', ') }}{%- else -%}{{ '{:,}'.format(first) }}{%- endif -%}
+  {%- endif -%}
+{%- endmacro %}
 {% block body %}
 <section class="panel">
   <h2>Daily jobs{% if project %}: <a href="/plan?project={{ project.project_id }}">{{ project.name }}</a>{% endif %}</h2>
   <form method="get" action="/routine" class="inline">
+    {% if by_character %}<input type="hidden" name="view" value="characters">{% endif %}
     <label>Project
       <select name="project" onchange="this.form.submit()">
         {% if not project %}<option value="">Choose…</option>{% endif %}
@@ -39,10 +46,91 @@
     </table>
     <p class="muted">The buy list, multibuy text and hauls are on the
       <a href="/plan?project={{ project.project_id }}">Projects page</a>.</p>
+    {% set here = '/routine?project=' ~ project.project_id %}
+    <p>Show:
+      {% if by_character %}<a href="{{ here }}">By day</a> · <strong>By character</strong>
+      {% else %}<strong>By day</strong> · <a href="{{ here }}&amp;view=characters">By character</a>{% endif %}</p>
   {% endif %}
 </section>
 
-{% if routine %}
+{% if routine and by_character %}
+  {% if not assignment %}
+  <section class="panel">
+    <h2>Jobs per character</h2>
+    {% if characters %}
+      <p class="muted">No skills read for your characters yet: read them on the <a href="/characters">Characters</a> page.</p>
+    {% else %}
+      <p class="muted">Log characters in on the <a href="/characters">Characters</a> page to split these jobs between them.</p>
+    {% endif %}
+  </section>
+  {% else %}
+  {% set order = [kinds.MANUFACTURING, kinds.REACTION, kinds.SCIENCE] %}
+  {% set everyone = assignment.by_character() %}
+  <section class="panel">
+    <h2>Jobs per character</h2>
+    <p class="muted">The same jobs, each given to one character: only to a character with a
+      free slot of its kind for the whole job (their own slots, from Mass Production, Laboratory
+      Operation and Mass Reactions and the advanced skills) and the skills the blueprint
+      requires. Invention goes to the best inventor first; each character keeps to one facility
+      where possible; the first characters are filled before the next, so fewer need logins.
+      The plan itself is unchanged: it pools every character's slots and uses the best level of
+      each skill any of them has, so a character's invention chance can be lower than planned.</p>
+    <table class="compact">
+      <tr><th>Character</th>{% for k in order %}<th class="num" title="Jobs started each cycle / the character's slots">{{ slot_label[k.value] }} jobs / slots</th>{% endfor %}<th>Facilities</th></tr>
+      {% for cj in everyone %}
+        <tr><td>{{ cj.character.name }}</td>
+          {% for k in order %}<td class="num">{{ cj.jobs(k) }} / {{ cj.character.slots.get(k, 0) }}</td>{% endfor %}
+          <td>{{ cj.sites | join(', ') if cj.sites else 'nothing to start' }}</td></tr>
+      {% endfor %}
+      {% set ns = namespace(differ=false) %}
+      <tr><td>All characters</td>
+        {% for k in order %}
+          {% if assignment.slots(k) != settings.slots[k.value] %}{% set ns.differ = true %}{% endif %}
+          <td class="num">{{ assignment.jobs(k) }} / {{ assignment.slots(k) }}</td>
+        {% endfor %}<td></td></tr>
+    </table>
+    {% if ns.differ %}
+      <p class="muted">The plan uses the slot counts in <a href="/settings">Settings</a>
+        ({% for k in order %}{{ settings.slots[k.value] }} {{ slot_label[k.value] | lower }}{{ ', ' if not loop.last }}{% endfor %}),
+        not the characters' own. Tick "From my logged-in characters' skills" under slots there to
+        plan on theirs.</p>
+    {% endif %}
+  </section>
+  {% set unfit = assignment.unfit_days() %}
+  {% if unfit %}
+  <section class="panel">
+    <h2>Doesn't fit</h2>
+    <div class="notice error">{{ assignment.not_given | length }} jobs no character can take. The
+      plan pools every character's slots and skills, but each job runs on one character's: a
+      job may not fit any one of them even when the pooled slots have room.</div>
+    <table class="compact">
+      <tr><th>Why</th><th>Day</th><th>Slot</th><th>Job</th><th class="num">Jobs</th><th>Facility</th></tr>
+      {% for day, reason in unfit %}{% for line in day.lines %}
+        <tr><td>{{ reason.value | capitalize }}</td><td>{{ day.day }}</td><td>{{ slot_label[line.kind.value] }}</td>
+          <td>{{ line.label }}</td><td class="num">{{ line.jobs }}</td><td>{{ line.site }}</td></tr>
+      {% endfor %}{% endfor %}
+    </table>
+  </section>
+  {% endif %}
+  {% for cj in everyone if cj.days %}
+  <section class="panel">
+    <h2>{{ cj.character.name }}</h2>
+    <table class="compact">
+      <tr><th>Day</th><th>Slot</th><th>Job</th><th class="num">Jobs</th><th class="num">Runs per job</th>
+        <th>Facility</th><th>Blueprint</th><th class="num" title="This character's invention chance (the plan's)">Chance</th></tr>
+      {% for day in cj.days %}{% for line in day.lines %}
+        <tr><td>{{ day.day if loop.first }}</td><td>{{ slot_label[line.kind.value] }}</td>
+          <td>{{ line.label }}</td><td class="num">{{ line.jobs }}</td>
+          <td class="num">{{ runs(line.runs_per_job) }}</td>
+          <td>{{ line.site }}</td><td>{{ line.detail }}</td>
+          <td class="num {{ 'warn' if line.chance is not none and line.chance < line.planned_chance }}">
+            {%- if line.chance is not none -%}{{ '{:.1%}'.format(line.chance) }} ({{ '{:.1%}'.format(line.planned_chance) }}){%- endif -%}</td></tr>
+      {% endfor %}{% endfor %}
+    </table>
+  </section>
+  {% endfor %}
+  {% endif %}
+{% elif routine %}
   {% for day in routine.days %}
   <section class="panel">
     <h2>Day {{ day.day }}</h2>
@@ -52,13 +140,7 @@
         <tr><td>{{ slot_label[line.kind.value] }}</td>
           <td>{{ line.label }}</td>
           <td class="num">{{ line.jobs }}</td>
-          <td class="num">
-            {%- if line.runs_per_job -%}
-              {%- set first = line.runs_per_job[0] -%}
-              {%- if line.runs_per_job | select('ne', first) | list -%}
-                {{ line.runs_per_job | join(', ') }}
-              {%- else -%}{{ '{:,}'.format(first) }}{%- endif -%}
-            {%- endif -%}</td>
+          <td class="num">{{ runs(line.runs_per_job) }}</td>
           {% set hours = line.longest / 3600 %}
           <td class="num">{{ '{:.1f} d'.format(hours / 24) if hours >= 24 else '{:.1f} h'.format(hours) }}</td></tr>
       {% endfor %}

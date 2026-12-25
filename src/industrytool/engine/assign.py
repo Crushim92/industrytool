@@ -155,6 +155,14 @@ class Assignment:
     given: tuple[Given, ...]
     not_given: tuple[NotGiven, ...]
 
+    def jobs(self, kind: SlotKind) -> int:
+        """Jobs of this kind given to a character."""
+        return sum(1 for g in self.given if g.job.kind == kind)
+
+    def slots(self, kind: SlotKind) -> int:
+        """Every character's slots of this kind."""
+        return sum(c.slots.get(kind, 0) for c in self.characters)
+
     def by_character(self) -> tuple[CharacterJobs, ...]:
         """Each character's jobs per day, in the characters' order (idle ones too)."""
         mine: dict[int, list[Given]] = defaultdict(list)

@@ -159,6 +159,7 @@ def test_per_character_view_groups_alike_jobs_by_day() -> None:
         (M, "Item b"),
     ]
     assert first.jobs(M) == 3 and first.jobs(R) == 1
+    assert result.jobs(M) == 3 and result.slots(M) == 6 and result.slots(S) == 0
     assert second.days == ()  # idle characters are listed too
 
 

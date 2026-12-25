@@ -1034,8 +1034,9 @@ def create_app(
         return RedirectResponse("/results", status_code=303)
 
     @app.get("/routine", response_class=HTMLResponse)
-    def routine_view(request: Request, project: int = 0) -> HTMLResponse:
-        """What to start on each day of a cycle, for the standing plan or a project."""
+    def routine_view(request: Request, project: int = 0, view: str = "days") -> HTMLResponse:
+        """What to start on each day of a cycle, for the standing plan or a project:
+        by day and slot (``view=days``), or by character (``view=characters``)."""
         store = state.projects()
         current = store.get(project) if project else standing_project()
         settings = state.settings
@@ -1049,6 +1050,10 @@ def create_app(
                     plan_routine = scheduling.plan_routine(planned, settings.slots)
             except (PlanError, TooManyJobs) as exc:
                 error = str(exc)
+        by_character = view == "characters"
+        assignment = None
+        if by_character and planned is not None and plan_routine is not None:
+            assignment = state.assign_routine(planned, plan_routine)
         return render(
             request,
             "routine.html",
@@ -1059,6 +1064,9 @@ def create_app(
             error=error,
             settings=settings,
             kinds=SlotKind,
+            by_character=by_character,
+            assignment=assignment,
+            characters=bool(state.character_store().list()),
         )
 
     # -- production lines ----------------------------------------------------------------

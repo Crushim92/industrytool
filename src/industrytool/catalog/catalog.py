@@ -269,7 +269,8 @@ class Catalog:
                 return d
         return NO_DECRYPTOR
 
-    def _invention_source(self, bp_id: int) -> int | None:
+    def invention_source(self, bp_id: int) -> int | None:
+        """What ``bp_id`` is invented from: its T1 blueprint, or the relic in settings."""
         sources = self.static.inventors.get(bp_id, [])
         if not sources:
             return None
@@ -284,7 +285,7 @@ class Catalog:
         return sources[0]
 
     def invention(self, bp_id: int, decryptor: Decryptor) -> InventionResult | None:
-        source_id = self._invention_source(bp_id)
+        source_id = self.invention_source(bp_id)
         if source_id is None:
             return None
         source = self.static.blueprints[source_id]

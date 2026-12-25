@@ -996,6 +996,60 @@ def test_routine_page_for_the_standing_plan(tmp_path: Path) -> None:
     assert "(your weekly plan)" in html
 
 
+def skill_read(**levels: int) -> dict[str, Any]:
+    """An ESI skill list with these skills (fixture ids) trained."""
+    ids = {"industry": fx.INDUSTRY, "mech": fx.MECH_ENG, "elec": fx.ELEC_ENG,
+           "enc": fx.ENCRYPTION, "reactions": fx.REACTIONS}  # fmt: skip
+    return {
+        "skills": [
+            {"skill_id": ids[k], "active_skill_level": v, "trained_skill_level": v}
+            for k, v in levels.items()
+        ]
+    }
+
+
+def test_routine_page_by_character(tmp_path: Path) -> None:
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    client.post("/weekly/send")
+    page = text(client.get("/routine?view=characters").text)
+    assert "Log characters in on the Characters page" in page
+
+    # Two characters, one slot of each kind each (no slot skills in the fixture).
+    # The builder can't invent; the inventor has the best invention skills.
+    snapshots = state.snapshot_store()
+    state.character_store().save(1, "Builder", "o", [], "r")
+    state.character_store().save(2, "Inventor", "o", [], "r")
+    assert "No skills read for your characters yet" in text(
+        client.get("/routine?view=characters").text
+    )
+    snapshots.save("character", 1, "skills", skill_read(industry=5, mech=1, reactions=1), 3, 1)
+    snapshots.save("character", 2, "skills", skill_read(industry=5, mech=4, elec=4, enc=4), 4, 2)
+    html = client.get("/routine?view=characters").text
+    page = text(html)
+    assert "Jobs per character" in page and "By day" in page
+    assert '<input type="hidden" name="view" value="characters">' in html
+    # Only the inventor has the encryption and both science skills; the chance shown is
+    # the inventor's, next to the plan's (on the settings' skills).
+    inventor = page[page.index("Inventor Day Slot") :]
+    builder = page[page.index("Builder Day Slot") : page.index("Inventor Day Slot")]
+    assert "Invent Damage Control II" in inventor and "Invent" not in builder
+    assert "No decryptor" in inventor and "%" in inventor
+    assert "Copy for Damage Control II" in builder  # copies need no science skill
+    assert "Damage Control I Blueprint" in builder  # the copy's source
+    assert "invented copy, 10 runs" in page  # which copy a T2 build uses
+    assert "Doesn't fit" not in page
+    # Without the inventor's skills nobody can invent: shown, not dropped.
+    snapshots.save("character", 2, "skills", skill_read(industry=5, mech=4), 2, 2)
+    page = text(client.get("/routine?view=characters").text)
+    assert "Doesn't fit" in page and "No character has the skills" in page
+    unfit = page[page.index("Doesn't fit") : page.index("Builder Day Slot")]
+    assert "Invent Damage Control II" in unfit
+    # Per-kind totals and the day view stay.
+    days = text(client.get("/routine").text)
+    assert "Day 1" in days and "Jobs per character" not in days
+
+
 def test_weekly_send_makes_the_standing_plan(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     state = client.app.state.app_state  # type: ignore[attr-defined]
