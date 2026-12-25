@@ -174,12 +174,13 @@
     </div>
   {% endif %}
   <div class="scroll"><table class="compact">
-    <tr><th>Item</th><th class="num">Units</th><th title="What stopped it growing: its market, its share of the ISK, the ISK left, or a kind of slot">Limited by</th><th class="num" title="Estimated: the item table's profit, scaled">Profit</th>
+    <tr><th>Item</th><th class="num">Units</th><th title="Decryptor for its invention: chosen for the most profit from your slots and ISK, not only per unit. More runs per copy makes longer build jobs, which fill the time between logins.">Decryptor</th><th title="What stopped it growing: its market, its share of the ISK, the ISK left, or a kind of slot">Limited by</th><th class="num" title="Estimated: the item table's profit, scaled">Profit</th>
       <th class="num" title="Manufacturing slot-days per {{ per }}">Manufacturing slot-days</th><th class="num" title="Reaction slot-days per {{ per }}">Reaction slot-days</th><th class="num" title="Copying and invention slot-days per {{ per }}">Copy &amp; invent slot-days</th>
       <th class="num" title="Estimated: batches out at once over lead time and a {{ per }} of selling">ISK tied up</th></tr>
     {% for item in suggestion.items() %}
       {% set c = by_id[item.type_id] %}{% set n = alloc.steps[item.type_id] %}
       <tr><td>{{ names[item.type_id] }}</td><td class="num">{{ '{:,}'.format(item.units) }}{{ copies(item.units, per_copy.get(item.type_id)) }}</td>
+        <td>{{ decryptor_label(item.decryptor) }}</td>
         <td>{{ alloc.limited_by.get(item.type_id, '') }}</td>
         <td class="num pos">{{ (c.profit * n) | isk(0) }}</td>
         <td class="num">{{ (c.work.get('manufacturing', 0) * n / 86400) | isk }}</td>
@@ -187,7 +188,7 @@
         <td class="num">{{ (c.work.get('science', 0) * n / 86400) | isk }}</td>
         <td class="num">{{ (c.capital * n) | isk(0) }}</td></tr>
     {% endfor %}
-    <tr class="total"><td colspan="3">Estimated total</td><td class="num">{{ alloc.profit | isk(0) }}</td>
+    <tr class="total"><td colspan="4">Estimated total</td><td class="num">{{ alloc.profit | isk(0) }}</td>
       <td class="num">{{ (alloc.work.get('manufacturing', 0) / 86400) | isk }}</td>
       <td class="num">{{ (alloc.work.get('reaction', 0) / 86400) | isk }}</td>
       <td class="num">{{ (alloc.work.get('science', 0) / 86400) | isk }}</td>

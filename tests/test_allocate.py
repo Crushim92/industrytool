@@ -264,3 +264,30 @@ def test_long_builds_beat_short_ones_when_logins_are_daily() -> None:
     short = replace(Candidate(1, 1, D(2), {M: D(7200)}, D(0), 1000), job={M: D(7200)})
     long = replace(Candidate(2, 1, D(24), {M: DAY}, D(0), 1000), job={M: DAY})
     assert allocate([short, long], daily_builds(1)).steps == {2: 7}
+
+
+# -- choosing among an item's options (decryptors) ------------------------------------
+
+
+def test_a_longer_build_beats_more_profit_per_unit_when_logins_are_daily() -> None:
+    from dataclasses import replace
+
+    from industrytool.engine.allocate import best_variants
+
+    # One item, two decryptors: 10-run copies (2-hour builds, 10 profit a copy) or
+    # 19-run copies (4-hour builds, 17 a copy: less per unit).
+    ten = replace(Candidate(1, 10, D(10), {M: D(7200)}, D(0), 100), job={M: D(7200)})
+    nineteen = replace(Candidate(1, 19, D(17), {M: D(14400)}, D(0), 53), job={M: D(14400)})
+    # Built at a daily login, each copy holds its slot a day either way: 17 beats 10.
+    assert best_variants([[ten, nineteen]], daily_builds(1)) == [1]
+    # Started whenever a slot frees, slot time is what it is: 10 per 2 hours wins.
+    anytime = Limits({M: 1}, WEEK, D(10**12))
+    assert best_variants([[ten, nineteen]], anytime) == [0]
+
+
+def test_an_option_too_small_for_the_minimum_loses() -> None:
+    from industrytool.engine.allocate import best_variants
+
+    big, small = cand(1, 10, m=1, max_steps=10), cand(1, 50, m=1, max_steps=1)
+    assert best_variants([[small, big]], at_least(0, m=1)) == [0]
+    assert best_variants([[small, big]], at_least(60, m=1)) == [1]  # 50 a cycle < 60

@@ -31,6 +31,7 @@ from industrytool.engine.allocate import (
     Change,
     Limits,
     allocate,
+    best_variants,
     capital_per_step,
     limited_changes,
     shrink,
@@ -55,6 +56,8 @@ class Candidates:
     filtered: int = 0  # profitable rows left out: not in the "Build only" filter
     # Profitable rows the market screen or the profit-per-job minimum left out, by reason.
     screened: dict[str, int] = field(default_factory=dict)
+    # An invented item: the candidate with each other decryptor, and its row.
+    variants: dict[int, tuple[tuple[Candidate, Row], ...]] = field(default_factory=dict)
 
     def decryptor(self, type_id: int) -> str:
         """The decryptor to plan ``type_id`` with: for an invented item, the one its
@@ -101,10 +104,9 @@ def candidates(
     """
     surplus = surplus or {}
     today = today or datetime.now(UTC).date()
-    cycle_days = settings.slots.cycle_days
-    share = settings.market.market_share
     chosen: list[Candidate] = []
     by_id: dict[int, Row] = {}
+    variants: dict[int, tuple[tuple[Candidate, Row], ...]] = {}
     wanted = settings.weekly.wants
     no_history = flagged = filtered = 0
     screened: Counter[str] = Counter()
@@ -127,40 +129,57 @@ def candidates(
         if why:
             screened[why] += 1
             continue
-        if None in (row.manufacturing_days, row.reaction_days, row.science_days, row.lead_days):
+        c = _candidate(row, settings, surplus)
+        if c is None:
             continue
-        max_units = max(
-            Decimal(0), share * row.units_per_day * cycle_days - surplus.get(row.type_id, 0)
-        )
-        hold_days = (row.lead_days or Decimal(0)) + cycle_days
-        # An invented item steps by whole copies, rounded to the nearest; others by the row.
-        step = row.units_per_job or row.quantity
-        scale = Decimal(step) / row.quantity
-        steps = max_units / step
-        chosen.append(
-            Candidate(
-                type_id=row.type_id,
-                units_per_step=step,
-                profit=row.profit * scale,
-                work={
-                    SlotKind.MANUFACTURING: (row.manufacturing_days or Decimal(0)) * DAY * scale,
-                    SlotKind.REACTION: (row.reaction_days or Decimal(0)) * DAY * scale,
-                    SlotKind.SCIENCE: (row.science_days or Decimal(0)) * DAY * scale,
-                },
-                capital=capital_per_step(row.cost * scale, hold_days, cycle_days),
-                max_steps=int(
-                    steps.to_integral_value(ROUND_HALF_UP) if row.units_per_job else steps
-                ),
-                # An invented item's step is one copy: one build job of its own.
-                job=(
-                    {SlotKind.MANUFACTURING: row.seconds * scale}
-                    if row.units_per_job and row.seconds
-                    else {}
-                ),
-            )
-        )
+        chosen.append(c)
         by_id[row.type_id] = row
-    return Candidates(tuple(chosen), by_id, no_history, flagged, filtered, dict(screened))
+        others = tuple(
+            (vc, v)
+            for v in row.variants
+            if screen(v, None, settings.weekly) is None
+            and (vc := _candidate(v, settings, surplus)) is not None
+        )
+        if others:
+            variants[row.type_id] = others
+    return Candidates(tuple(chosen), by_id, no_history, flagged, filtered, dict(screened), variants)
+
+
+def _candidate(row: Row, settings: Settings, surplus: Mapping[int, int]) -> Candidate | None:
+    """``row`` as an allocator candidate, or None if it lacks the numbers."""
+    if None in (row.manufacturing_days, row.reaction_days, row.science_days, row.lead_days):
+        return None
+    if not row.profit or row.profit <= 0 or not row.quantity or row.cost is None:
+        return None
+    cycle_days = settings.slots.cycle_days
+    max_units = max(
+        Decimal(0),
+        settings.market.market_share * (row.units_per_day or 0) * cycle_days
+        - surplus.get(row.type_id, 0),
+    )
+    hold_days = (row.lead_days or Decimal(0)) + cycle_days
+    # An invented item steps by whole copies, rounded to the nearest; others by the row.
+    step = row.units_per_job or row.quantity
+    scale = Decimal(step) / row.quantity
+    steps = max_units / step
+    return Candidate(
+        type_id=row.type_id,
+        units_per_step=step,
+        profit=row.profit * scale,
+        work={
+            SlotKind.MANUFACTURING: (row.manufacturing_days or Decimal(0)) * DAY * scale,
+            SlotKind.REACTION: (row.reaction_days or Decimal(0)) * DAY * scale,
+            SlotKind.SCIENCE: (row.science_days or Decimal(0)) * DAY * scale,
+        },
+        capital=capital_per_step(row.cost * scale, hold_days, cycle_days),
+        max_steps=int(steps.to_integral_value(ROUND_HALF_UP) if row.units_per_job else steps),
+        # An invented item's step is one copy: one build job of its own.
+        job=(
+            {SlotKind.MANUFACTURING: row.seconds * scale}
+            if row.units_per_job and row.seconds
+            else {}
+        ),
+    )
 
 
 # -- costing the candidates at their weekly size -------------------------------------
@@ -233,34 +252,63 @@ def with_sizes(found: Candidates, sizes: Mapping[int, Sized], settings: Settings
     """``found`` with each sized candidate's profit and ISK taken from its weekly size.
 
     Items that lose money at that size, or make too little per job, are left out.
+    Only the chosen decryptor is sized; the others move by the same ISK per unit.
     """
     if not sizes:
         return found
-    cycle_days = settings.slots.cycle_days
-    minimum = settings.weekly.min_profit_per_job
     screened: Counter[str] = Counter(found.screened)
     kept: list[Candidate] = []
+    variants: dict[int, tuple[tuple[Candidate, Row], ...]] = {}
     for c in found.chosen:
         size = sizes.get(c.type_id)
         if size is None:
             kept.append(c)
+            if c.type_id in found.variants:
+                variants[c.type_id] = found.variants[c.type_id]
             continue
         row = found.rows[c.type_id]
-        if size.profit <= 0:
-            screened["loses money at its weekly size"] += 1
+        sized = _sized(c, row, size, settings)
+        if isinstance(sized, str):
+            screened[sized] += 1
             continue
-        if minimum and row.units_per_job and size.profit * row.units_per_job < minimum:
-            screened["little profit per job"] += 1
-            continue
-        hold_days = (row.lead_days or Decimal(0)) + cycle_days
-        kept.append(
-            replace(
-                c,
-                profit=size.profit * c.units_per_step,
-                capital=capital_per_step(size.cash * c.units_per_step, hold_days, cycle_days),
+        kept.append(sized)
+        others: list[tuple[Candidate, Row]] = []
+        for vc, v in found.variants.get(c.type_id, ()):
+            # The variant's table numbers, moved by what sizing did to the chosen row's.
+            moved = Sized(
+                size.units,
+                size.profit + _per_unit(v.profit, v) - _per_unit(row.profit, row),
+                size.cash + _per_unit(v.cost, v) - _per_unit(row.cost, row),
             )
-        )
-    return replace(found, chosen=tuple(kept), screened=dict(screened))
+            out = _sized(vc, v, moved, settings)
+            if not isinstance(out, str):
+                others.append((out, v))
+        if others:
+            variants[c.type_id] = tuple(others)
+    return replace(found, chosen=tuple(kept), screened=dict(screened), variants=variants)
+
+
+def _per_unit(isk: Decimal | None, row: Row) -> Decimal:
+    """``isk`` for ``row``'s quantity, per unit (0 when unknown)."""
+    if isk is None or not row.quantity:
+        return Decimal(0)
+    return isk / row.quantity
+
+
+def _sized(c: Candidate, row: Row, size: Sized, settings: Settings) -> Candidate | str:
+    """``c`` with the profit and ISK per unit of ``size``, or why it's left out."""
+    if size.profit <= 0:
+        return "loses money at its weekly size"
+    minimum = settings.weekly.min_profit_per_job
+    if minimum and row.units_per_job and size.profit * row.units_per_job < minimum:
+        return "little profit per job"
+    cycle_days = settings.slots.cycle_days
+    hold_days = (row.lead_days or Decimal(0)) + cycle_days
+    return replace(
+        c,
+        profit=size.profit * c.units_per_step,
+        capital=capital_per_step(size.cash * c.units_per_step, hold_days, cycle_days),
+    )
 
 
 def limits(settings: Settings) -> Limits:
@@ -280,6 +328,33 @@ def limits(settings: Settings) -> Limits:
 
 
 SMALL = "too little profit a week, even at your full market share"
+
+
+def pick_variants(
+    found: Candidates, lim: Limits, keep: Mapping[int, str] | None = None
+) -> Candidates:
+    """``found`` with each invented item's decryptor the one that ranks best for the
+    plan's limits: with slots waiting for logins, a copy with more runs (a longer
+    build job) can beat the most profit per unit.
+
+    ``keep`` (item -> decryptor, as a project item's) holds a running plan's choice,
+    so its items don't switch decryptor under it.
+    """
+    keep = keep or {}
+    groups: list[list[tuple[Candidate, Row]]] = []
+    for c in found.chosen:
+        options = [(c, found.rows[c.type_id]), *found.variants.get(c.type_id, ())]
+        wanted = keep.get(c.type_id)
+        if wanted is not None and wanted != BEST:
+            options = [o for o in options if pinned_decryptor(o[1]) == wanted] or options[:1]
+        groups.append(options)
+    picks = best_variants([[o[0] for o in g] for g in groups], lim)
+    chosen = [g[i] for g, i in zip(groups, picks, strict=True)]
+    return replace(
+        found,
+        chosen=tuple(c for c, _ in chosen),
+        rows={**found.rows, **{c.type_id: row for c, row in chosen}},
+    )
 
 
 def too_small(found: Candidates, lim: Limits) -> Candidates:
@@ -343,7 +418,27 @@ def suggest(
         found = with_sizes(found, state.weekly_sizes, settings)
     prefer = fit_preference(state, settings, found, standing) if standing else None
     lim = limits(settings)
-    found = too_small(found, lim)
+    plain = _checked(state, settings, too_small(found, lim), lim, prefer)
+    if not found.variants:
+        return plain
+    # Decryptors picked for the limits can beat the most profit per unit, or not:
+    # the estimate is rough, so both are checked and the better plan kept.
+    keep = {i.type_id: i.decryptor for i in standing.items} if standing else None
+    picked = _checked(state, settings, too_small(pick_variants(found, lim, keep), lim), lim, prefer)
+    if (picked.fits, _profit(picked)) > (plain.fits, _profit(plain)):
+        return picked
+    return plain
+
+
+def _checked(
+    state: AppState,
+    settings: Settings,
+    found: Candidates,
+    lim: Limits,
+    prefer: Mapping[int, Decimal] | None,
+) -> Suggestion:
+    """Allocate ``found``, then check with the planner and scheduler, cutting until
+    it fits (see ``suggest``)."""
     allocation = allocate(found.chosen, lim, prefer)
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None

@@ -262,3 +262,32 @@ def test_an_invented_items_build_is_one_job_per_copy() -> None:
     (c,) = candidates([row(1, units_per_job=4, seconds=D(1000))], settings).chosen
     assert c.job == {SlotKind.MANUFACTURING: 400}
     assert candidates([row(2, seconds=D(1000))], settings).chosen[0].job == {}
+
+
+def test_each_decryptor_is_an_option_and_the_best_for_the_limits_is_picked() -> None:
+    from industrytool.web.weekly import pick_variants
+
+    settings = Settings()
+    settings.weekly.min_profit_per_job = D(0)
+    settings.weekly.min_profit_per_week = D(0)
+    settings.slots.manufacturing_login_days = D(1)
+    # 10-run copies, 2-hour builds; or 19-run copies, 4-hour builds, a little less
+    # profit per unit. Built at daily logins, the longer copy fills more of each day.
+    # The row is 10 units: 2 hours of building either way (4 hours for 19).
+    base = dict(manufacturing_days=D(7200) / 86400, reaction_days=D(0), science_days=D(0))
+    ten = row(1, units_per_job=10, seconds=D(7200), decryptor="No decryptor", **base)
+    nineteen = row(
+        1, units_per_job=19, seconds=D(7200), decryptor="Augmentation Decryptor",
+        profit=D(180), **base,
+    )  # fmt: skip
+    found = candidates([replace(ten, variants=(nineteen,))], settings)
+    assert [c.units_per_step for c, _ in found.variants[1]] == [19]
+    picked = pick_variants(found, limits(settings))
+    assert picked.chosen[0].units_per_step == 19
+    assert picked.decryptor(1) == "Augmentation Decryptor"
+    # A running plan's choice is kept.
+    kept = pick_variants(found, limits(settings), {1: "none"})
+    assert kept.chosen[0].units_per_step == 10 and kept.decryptor(1) == "none"
+    # Manufacturing started whenever a slot frees: the most profit per unit wins.
+    settings.slots.manufacturing_login_days = D(0)
+    assert pick_variants(found, limits(settings)).decryptor(1) == "none"

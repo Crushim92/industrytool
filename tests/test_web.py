@@ -800,6 +800,25 @@ def test_invented_rows_keep_each_decryptor_as_a_variant(tmp_path: Path) -> None:
     assert other.units_per_job and other.manufacturing_days is not None
 
 
+def test_the_weekly_plan_shows_each_items_decryptor_and_its_copies(tmp_path: Path) -> None:
+    from industrytool.web import weekly
+    from industrytool.web.app import decryptor_label
+
+    client = weekly_client(tmp_path)
+    state = client.app.state.app_state  # type: ignore[attr-defined]
+    suggestion = weekly.suggest(state, state.settings, state.results.rows)
+    (item,) = [i for i in suggestion.items() if i.type_id == fx.MOD_T2]
+    row = suggestion.candidates.rows[fx.MOD_T2]
+    assert item.decryptor == weekly.pinned_decryptor(row)
+    page = text(client.get("/weekly").text)
+    assert "Decryptor" in page
+    assert decryptor_label(item.decryptor) in page
+    copies = item.units // (row.units_per_job or 1)
+    assert f"({copies} copies × {row.units_per_job})" in page  # noqa: RUF001
+    assert decryptor_label("none") == "No decryptor" and decryptor_label("best") == ""
+    assert decryptor_label("Augmentation Decryptor") == "Augmentation"
+
+
 def test_weekly_page_suggests_and_checks(tmp_path: Path) -> None:
     client = weekly_client(tmp_path)
     page = text(client.get("/weekly").text)

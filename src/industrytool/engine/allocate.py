@@ -28,6 +28,7 @@ import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
 
 from industrytool.engine.schedule import SlotKind
 
@@ -178,6 +179,36 @@ def _fill(
         for kind in c.work:
             left[kind] -= limits.use(c, kind, n)
     return _total(candidates, steps, limited_by, limits)
+
+
+def best_variants(
+    groups: Sequence[Sequence[Candidate]], limits: Limits, rounds: int = 4
+) -> list[int]:
+    """For each group (one item's options, say one per decryptor), the index of the
+    option that ranks best: most profit per weighted use of the scarce resources.
+
+    Scarcity depends on which options are picked, so picks and weights are worked
+    out in turn until they settle. An option below the least profit per cycle
+    even at its whole market loses to one above it; ties keep the earlier option.
+    """
+    picks = [0] * len(groups)
+    for _ in range(rounds):
+        weights = _scarcity([g[i] for g, i in zip(groups, picks, strict=True)], limits)
+        new = [max(range(len(g)), key=partial(_option_rank, g, weights, limits)) for g in groups]
+        if new == picks:
+            break
+        picks = new
+    return picks
+
+
+def _option_rank(
+    group: Sequence[Candidate], weights: Mapping[str, Decimal], limits: Limits, i: int
+) -> tuple[bool, Decimal, int]:
+    """How ``group[i]`` ranks among its group's options (see ``best_variants``)."""
+    c = group[i]
+    if c.profit <= 0 or c.max_steps <= 0:
+        return (False, Decimal("-Infinity"), -i)
+    return (limits.big_enough(c, c.max_steps), _score(c, weights, limits), -i)
 
 
 def shrink(

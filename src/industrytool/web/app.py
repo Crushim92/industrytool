@@ -174,10 +174,32 @@ def age(timestamp: float | None) -> str:
 # -- filtering --------------------------------------------------------------------
 
 
-def _units_per_copy(state: AppState) -> dict[int, int]:
-    """Invented item -> units one invented copy makes (all its runs), from the item table."""
+def decryptor_label(choice: str) -> str:
+    """A project item's decryptor choice, for a page: blank when not invented."""
+    if choice == BEST:
+        return ""
+    if choice == "none":
+        return "No decryptor"
+    return choice.removesuffix(" Decryptor")
+
+
+def _units_per_copy(state: AppState, *projects: Iterable[ProjectItem]) -> dict[int, int]:
+    """Invented item -> units one invented copy makes (all its runs), from the item table.
+
+    An item in ``projects`` with a decryptor chosen uses that decryptor's copies.
+    """
+    chosen = {i.type_id: i.decryptor for items in projects for i in items}
     with state.lock:
-        return {r.type_id: r.units_per_job for r in state.results.rows if r.units_per_job}
+        rows = list(state.results.rows)
+    out: dict[int, int] = {}
+    for r in rows:
+        wanted = chosen.get(r.type_id)
+        match = next(
+            (v for v in (r, *r.variants) if wanted and weekly.pinned_decryptor(v) == wanted), r
+        )
+        if match.units_per_job:
+            out[r.type_id] = match.units_per_job
+    return out
 
 
 def _truthy(value: str | None) -> bool:
@@ -314,6 +336,7 @@ def create_app(
     templates.env.globals["max_runs"] = MAX_RUNS
     templates.env.globals["max_units"] = MAX_UNITS
     templates.env.globals["slot_label"] = SLOT_LABELS
+    templates.env.globals["decryptor_label"] = decryptor_label
     templates.env.filters.update(
         isk=isk, pct=pct, duration=duration, age=age, staleness=staleness, cycle=cycle
     )
@@ -818,7 +841,11 @@ def create_app(
                 if until > datetime.now(UTC).date()
             ),
             names=({t: info.item.name for t, info in static.types.items()} if static else {}),
-            per_copy=_units_per_copy(state),
+            per_copy=_units_per_copy(
+                state,
+                suggestion.items() if suggestion else (),
+                changes.items() if changes else (),
+            ),
             settings=state.settings,
         )
 
@@ -952,7 +979,7 @@ def create_app(
             this=this,
             last=last,
             planned=planned,
-            per_copy=_units_per_copy(state),
+            per_copy=_units_per_copy(state, standing.items if standing else ()),
             other_made=other_made,
             leftovers=leftovers[:40],
             to_list=to_list,
