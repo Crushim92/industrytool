@@ -357,6 +357,20 @@ def pick_variants(
     )
 
 
+def with_decryptors(found: Candidates, keep: Mapping[int, str]) -> Candidates:
+    """``found`` with the items a running plan builds on that plan's decryptor
+    (``keep``, as in ``pick_variants``), so their steps are whole copies of it."""
+    rows = dict(found.rows)
+    chosen = []
+    for c in found.chosen:
+        wanted = keep.get(c.type_id, BEST)
+        for vc, row in found.variants.get(c.type_id, ()) if wanted != BEST else ():
+            if pinned_decryptor(row) == wanted:
+                c, rows[c.type_id] = vc, row
+        chosen.append(c)
+    return replace(found, chosen=tuple(chosen), rows=rows)
+
+
 def too_small(found: Candidates, lim: Limits) -> Candidates:
     """``found`` with the candidates whose whole market makes less than the minimum
     counted as screened out. They stay candidates, so a standing plan's can be dropped."""
@@ -418,12 +432,13 @@ def suggest(
         found = with_sizes(found, state.weekly_sizes, settings)
     prefer = fit_preference(state, settings, found, standing) if standing else None
     lim = limits(settings)
-    plain = _checked(state, settings, too_small(found, lim), lim, prefer)
+    keep = {i.type_id: i.decryptor for i in standing.items} if standing else {}
+    same = with_decryptors(found, keep)
+    plain = _checked(state, settings, too_small(same, lim), lim, prefer)
     if not found.variants:
         return plain
     # Decryptors picked for the limits can beat the most profit per unit, or not:
     # the estimate is rough, so both are checked and the better plan kept.
-    keep = {i.type_id: i.decryptor for i in standing.items} if standing else None
     picked = _checked(state, settings, too_small(pick_variants(found, lim, keep), lim), lim, prefer)
     if (picked.fits, _profit(picked)) > (plain.fits, _profit(plain)):
         return picked
@@ -605,6 +620,44 @@ def chain_choices(
     return sorted(build), sorted(buy)
 
 
+def plan_inputs(
+    state: AppState, settings: Settings, standing: Project, type_ids: Iterable[int]
+) -> tuple[list[int], list[int]]:
+    """``standing``'s always-build and always-buy lists once it builds ``type_ids``.
+
+    With "buy intermediate materials" on, ``chain_choices``'s. With it off, the lists
+    it left there when it was on are taken out, and the project's own entries stay.
+    """
+    if settings.weekly.buy_intermediates:
+        return chain_choices(state, settings, type_ids)
+    on = settings.model_copy(deep=True)
+    on.weekly.buy_intermediates = True
+    build, buy = chain_choices(state, on, (i.type_id for i in standing.items))
+    left_there = (
+        bool(build or buy)
+        and set(build) <= set(standing.always_build)
+        and set(buy) <= set(standing.always_buy)
+    )
+    if not left_there:
+        return standing.always_build, standing.always_buy
+    return (
+        [t for t in standing.always_build if t not in build],
+        [t for t in standing.always_buy if t not in buy],
+    )
+
+
+def _inputs_pending(
+    state: AppState, settings: Settings, standing: Project, items: Iterable[ProjectItem]
+) -> bool:
+    """Whether applying would change what ``standing`` always builds or buys."""
+    build, buy = plan_inputs(state, settings, standing, (i.type_id for i in items))
+    if settings.weekly.buy_intermediates:  # entries of your own don't count as a change
+        return not (
+            set(build) <= set(standing.always_build) and set(buy) <= set(standing.always_buy)
+        )
+    return (build, buy) != (standing.always_build, standing.always_buy)
+
+
 def _plan(state: AppState, settings: Settings, items: list[ProjectItem]) -> PlannedProject | None:
     """Plan ``items`` as a steady week: no stock, expected invention attempts."""
     build, buy = chain_choices(state, settings, (i.type_id for i in items))
@@ -721,6 +774,13 @@ def _steps(units: int, step: int) -> int:
     return int((Decimal(units) / step).to_integral_value(ROUND_HALF_UP))
 
 
+def _units_per_copy(row: Row, standing: Project) -> int:
+    """Units one invented copy makes with the plan's decryptor; 1 when not invented."""
+    wanted = next((i.decryptor for i in standing.items if i.type_id == row.type_id), BEST)
+    match = next((v for v in row.variants if pinned_decryptor(v) == wanted), row)
+    return match.units_per_job or 1
+
+
 def standing_changes(
     state: AppState, settings: Settings, rows: Iterable[Row], standing: Project
 ) -> Changes:
@@ -745,7 +805,11 @@ def standing_changes(
         if t in by_id
     }
     current = {t: n for t, n in current.items() if n > 0}
-    unknown = tuple(t for t in usual if t not in by_id)
+    unknown = [t for t in usual if t not in by_id]
+    # Unsold stock counts for an item the market screen leaves out too: too much of it
+    # listed may be why. Without a candidate, its row says how many a copy makes.
+    unknown_cuts = {t: surplus[t] for t in unknown if t in surplus}
+    copy = {r.type_id: _units_per_copy(r, standing) for r in rows if r.type_id in unknown_cuts}
     # An item built less for unsold stock isn't grown back by a change while the
     # stock is unsold: the ideal plan's market for it only has the surplus taken off.
     aims = {
@@ -761,7 +825,10 @@ def standing_changes(
         protected=cut_to,
     )
     units = {t: n * step[t] for t, n in allocation.steps.items()}
-    units |= {t: usual[t] for t in unknown}
+    for t in unknown:
+        units[t] = usual[t]
+        if t in unknown_cuts:
+            units[t] = _steps(max(0, usual[t] - surplus[t]), copy.get(t, 1)) * copy.get(t, 1)
     changed = {c.type_id for c in changes}
     # Under half a copy isn't rounded up to a whole one: it stays as it is, and dropping
     # it is left to the changes.
@@ -770,6 +837,8 @@ def standing_changes(
             units[t] = usual[t]
     cuts = {t: surplus[t] for t in cut_to if t not in changed}
     usual_record = {t: max(1, _steps(usual[t], step[t])) * step[t] for t in cuts}
+    cuts |= unknown_cuts
+    usual_record |= {t: usual[t] for t in unknown_cuts}
     restored = tuple(
         t for t in settings.weekly.usual_units if t in usual and t not in cuts and t not in changed
     )
@@ -791,7 +860,7 @@ def standing_changes(
         allocation,
         changes,
         units,
-        unknown,
+        tuple(t for t in unknown if t not in unknown_cuts),
         None,
         None,
         False,
@@ -804,7 +873,12 @@ def standing_changes(
     )
     now = sorted((i.type_id, i.units, i.decryptor) for i in standing.items)
     after = sorted((i.type_id, i.units, i.decryptor) for i in result.items())
-    result = replace(result, pending=now != after or usual_record != settings.weekly.usual_units)
+    pending = (
+        now != after
+        or usual_record != settings.weekly.usual_units
+        or _inputs_pending(state, settings, standing, result.items())
+    )
+    result = replace(result, pending=pending)
     items = result.items()
     if items:
         try:

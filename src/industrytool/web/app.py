@@ -593,7 +593,7 @@ def create_app(
         held = state.hangars()
         coming = on_the_way(state.industry_jobs())
         hangars = []
-        for location_id in set(held) | set(coming):
+        for location_id in set(held) | set(coming) | set(assigned):
             units = held.get(location_id, Counter())
             value = sum((prices.get(t, Decimal(0)) * q for t, q in units.items()), Decimal(0))
             name = names.get(location_id, ("", 0.0))[0] or _unnamed(location_id)
@@ -641,10 +641,11 @@ def create_app(
     async def stock_locations(request: Request) -> Response:
         form = await request.form()
         sites = set(state.stock_sites())
-        chosen = {}
+        # A hangar the form doesn't list (the page was opened before) keeps its facility.
+        chosen = {loc: s for loc, s in state.location_store().sites().items() if s in sites}
         for key, value in form.items():
-            if key.startswith("site_") and key[5:].isdigit() and value in sites:
-                chosen[int(key[5:])] = str(value)
+            if key.startswith("site_") and key[5:].isdigit():
+                chosen[int(key[5:])] = str(value) if value in sites else ""
         state.set_stock_locations(chosen)
         return RedirectResponse("/stock", status_code=303)
 
@@ -814,7 +815,9 @@ def create_app(
     def standing_project() -> Project | None:
         project_id = state.settings.weekly.standing_project
         project = state.projects().get(project_id) if project_id else None
-        return project if project is not None and project.items else None
+        # Every item can be cut to none until its unsold stock sells: still the plan.
+        cut = state.settings.weekly.usual_units
+        return project if project is not None and (project.items or cut) else None
 
     def weekly_changes() -> weekly.Changes | None:
         standing = standing_project()
@@ -869,11 +872,11 @@ def create_app(
         if changes is None:
             return RedirectResponse("/weekly", status_code=303)
         project = changes.standing
-        project.items = changes.items()
-        if state.settings.weekly.buy_intermediates:
-            project.always_build, project.always_buy = weekly.chain_choices(
-                state, state.settings, (i.type_id for i in project.items)
-            )
+        items = changes.items()
+        project.always_build, project.always_buy = weekly.plan_inputs(
+            state, state.settings, project, (i.type_id for i in items)
+        )
+        project.items = items
         state.projects().save(project)
         if changes.usual_record != state.settings.weekly.usual_units:
             settings = state.settings.model_copy(deep=True)
@@ -908,8 +911,10 @@ def create_app(
 
     @app.post("/weekly/send")
     def weekly_send() -> Response:
-        """Save the suggestion as a project and make it the standing weekly plan."""
-        suggestion = weekly_suggestion()
+        """Save the suggestion as a project and make it the standing weekly plan: the
+        ideal plan the page shows, which counts your unsold stock when there is a plan."""
+        changes = weekly_changes()
+        suggestion = changes.target if changes else weekly_suggestion()
         if suggestion is None or not suggestion.allocation.steps:
             return RedirectResponse("/weekly", status_code=303)
         store = state.projects()

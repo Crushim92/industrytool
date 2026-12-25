@@ -355,9 +355,9 @@ class AppState:
             self.prices_version += 1
 
     def save_settings(self, settings: Settings) -> None:
-        market_changed = settings.market.model_dump() != self.settings.market.model_dump()
-        self._settings_store().save(settings)
         with self.lock:
+            market_changed = settings.market.model_dump() != self.settings.market.model_dump()
+            self._settings_store().save(settings)
             self.settings = settings
             self.settings_version += 1
         if market_changed:
@@ -654,10 +654,14 @@ class AppState:
         return counts
 
     def apply_characters(self) -> None:
-        """Save the characters' skills and slots into the settings, if they changed."""
-        settings = self.with_characters(self.settings)
-        if settings.model_dump() != self.settings.model_dump():
-            self.save_settings(settings)
+        """Save the characters' skills and slots into the settings, if they changed.
+
+        Locked, so settings you save meanwhile wait and aren't overwritten by this copy.
+        """
+        with self.lock:
+            settings = self.with_characters(self.settings)
+            if settings.model_dump() != self.settings.model_dump():
+                self.save_settings(settings)
 
     def sync_stock(self) -> None:
         """Replace each assigned build site's stock with its hangars' contents, plus
