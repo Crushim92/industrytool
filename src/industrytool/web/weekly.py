@@ -151,6 +151,12 @@ def candidates(
                 max_steps=int(
                     steps.to_integral_value(ROUND_HALF_UP) if row.units_per_job else steps
                 ),
+                # An invented item's step is one copy: one build job of its own.
+                job=(
+                    {SlotKind.MANUFACTURING: row.seconds * scale}
+                    if row.units_per_job and row.seconds
+                    else {}
+                ),
             )
         )
         by_id[row.type_id] = row

@@ -253,3 +253,12 @@ def test_rotated_out_items_stay_out_until_their_date() -> None:
     assert during.screened == {"rotated out": 1}
     after = candidates(rows, settings, today=date(2027, 1, 21))
     assert [c.type_id for c in after.chosen] == [1, 2]
+
+
+def test_an_invented_items_build_is_one_job_per_copy() -> None:
+    settings = Settings()
+    settings.weekly.min_profit_per_job = D(0)
+    # 10 units take 1000 s to build; one copy makes 4: a 400 s job per step.
+    (c,) = candidates([row(1, units_per_job=4, seconds=D(1000))], settings).chosen
+    assert c.job == {SlotKind.MANUFACTURING: 400}
+    assert candidates([row(2, seconds=D(1000))], settings).chosen[0].job == {}

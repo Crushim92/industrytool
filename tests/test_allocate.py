@@ -231,3 +231,36 @@ def test_small_items_in_the_running_plan_are_dropped_first() -> None:
         current, target, items, at_least(50, m=10), max_changes=3, protected={1}
     )
     assert (1, 0) not in [(c.type_id, c.after) for c in changes]
+
+
+# -- jobs that each hold a slot -------------------------------------------------------
+
+
+def daily_builds(m: int) -> Limits:
+    return Limits({M: m}, WEEK, D(10**12), logins={M: DAY})
+
+
+def test_each_copys_build_holds_its_slot_until_the_next_login() -> None:
+    from dataclasses import replace
+
+    two_hours = D(7200)
+    packed = Candidate(1, 1, D(10), {M: two_hours}, D(0), 1000)
+    own_jobs = replace(packed, job={M: two_hours})
+    lim = daily_builds(1)  # one slot, built at a daily login: 7 slot-days a week
+    # Packed back to back, 2-hour builds fill the week 84 times over; as one job each,
+    # a daily login starts one a day.
+    assert allocate([packed], lim).steps == {1: 84}
+    assert allocate([own_jobs], lim).steps == {1: 7}
+    assert lim.use(own_jobs, M, 3) == 3 * DAY
+    # Part of the work packed (components), part one job per step.
+    mixed = replace(own_jobs, work={M: two_hours + D(3600)})
+    assert lim.use(mixed, M, 24) == 24 * DAY + DAY  # 24 hours of components: one day
+
+
+def test_long_builds_beat_short_ones_when_logins_are_daily() -> None:
+    from dataclasses import replace
+
+    # Same profit per build hour; the short builds waste most of each day's slot.
+    short = replace(Candidate(1, 1, D(2), {M: D(7200)}, D(0), 1000), job={M: D(7200)})
+    long = replace(Candidate(2, 1, D(24), {M: DAY}, D(0), 1000), job={M: DAY})
+    assert allocate([short, long], daily_builds(1)).steps == {2: 7}
