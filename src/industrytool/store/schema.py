@@ -110,4 +110,20 @@ APP_MIGRATIONS = (
             location_id INTEGER PRIMARY KEY, site TEXT NOT NULL);
         """,
     ),
+    Migration(
+        11,
+        """
+        CREATE TABLE wallet_transactions (
+            character_id INTEGER NOT NULL, transaction_id INTEGER NOT NULL,
+            date TEXT NOT NULL, type_id INTEGER NOT NULL, quantity INTEGER NOT NULL,
+            unit_price TEXT NOT NULL, is_buy INTEGER NOT NULL, location_id INTEGER NOT NULL,
+            PRIMARY KEY (character_id, transaction_id)) WITHOUT ROWID;
+        CREATE INDEX wallet_transactions_date ON wallet_transactions (date);
+        CREATE TABLE wallet_journal (
+            character_id INTEGER NOT NULL, entry_id INTEGER NOT NULL, date TEXT NOT NULL,
+            ref_type TEXT NOT NULL, amount TEXT NOT NULL, description TEXT NOT NULL,
+            PRIMARY KEY (character_id, entry_id)) WITHOUT ROWID;
+        CREATE INDEX wallet_journal_date ON wallet_journal (date);
+        """,
+    ),
 )
