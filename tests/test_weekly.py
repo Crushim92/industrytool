@@ -328,3 +328,17 @@ def test_a_plan_over_a_limit_is_picked_again_under_a_tighter_one() -> None:
     tight = tightened(lim, allocation, over, settings)  # type: ignore[arg-type]
     assert tight.capital == lim.capital
     assert tight.slots[m] == allocation.work[m] / week / 2 * MARGIN
+
+
+def test_the_isk_factor_is_bisected_between_a_fit_and_an_overrun() -> None:
+    from industrytool.web.weekly import _next_factor
+
+    # Nothing known yet: the ratio's factor.
+    assert _next_factor(D("0.6"), None, None) == D("0.6")
+    assert _next_factor(D("0.6"), D(1), None) == D("0.6")
+    # 0.5 ran over and 1 fit: the ratio's 1.3 (or 0.4) lies outside, so take between.
+    assert _next_factor(D("1.3"), D(1), D("0.5")) == D("0.5").sqrt()
+    assert _next_factor(D("0.4"), D(1), D("0.5")) == D("0.5").sqrt()
+    assert _next_factor(D("0.8"), D(1), D("0.5")) == D("0.8")  # already between
+    # Fit and overrun within 3%: stop.
+    assert _next_factor(D("0.9"), D(1), D("0.98")) is None

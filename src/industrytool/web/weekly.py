@@ -369,7 +369,7 @@ def too_small(found: Candidates, lim: Limits) -> Candidates:
 # -- checking a suggestion against the real planner and scheduler ---------------------
 
 # Rounds of check-and-cut before giving up; each cut aims straight at the limit.
-MAX_ROUNDS = 6
+MAX_ROUNDS = 8
 # Re-pick with rescaled ISK when the real peak is this far over the estimate; closer
 # than that, cutting every item a little is enough.
 RESCALE = Decimal("1.1")
@@ -437,59 +437,85 @@ def _checked(
     lim: Limits,
     prefer: Mapping[int, Decimal] | None,
 ) -> Suggestion:
-    """Allocate ``found``, then check with the planner and scheduler, cutting until
-    it fits (see ``suggest``)."""
-    allocation = allocate(found.chosen, lim, prefer)
+    """Allocate ``found``, then check with the planner and scheduler until it fits
+    (see ``suggest``), keeping the most profitable plan that does.
+
+    The allocator's ISK per item is an estimate; the check measures the real peak.
+    Where they differ, every item's ISK is scaled by one factor and the plan picked
+    again. The batches out at once jump in whole numbers, so a plain ratio can flip
+    between a plan over the limit and a much smaller one: once a factor that fits
+    and one that ran over are known, the next is taken between them.
+    """
+    factor = Decimal(1)
+    fits_at: Decimal | None = None  # the smallest factor whose plan fit
+    over_at: Decimal | None = None  # the largest whose plan ran over on ISK
+    current = found
+    allocation = allocate(current.chosen, lim, prefer)
     planned: PlannedProject | None = None
     schedule: PlanSchedule | None = None
     problem = ""
-    best: Suggestion | None = None  # the most profitable plan that fit so far
+    best: Suggestion | None = None
     for n in range(1, MAX_ROUNDS + 1):
         if not allocation.steps:
             if best is not None:
                 return best
-            return Suggestion(allocation, found, None, None, n, False, "nothing to build")
+            return Suggestion(allocation, current, None, None, n, False, "nothing to build")
         try:
-            planned = _plan(state, settings, project_items(allocation, found))
+            planned = _plan(state, settings, project_items(allocation, current))
             if planned is None:
-                return Suggestion(allocation, found, None, None, n, False, "no prices loaded")
+                return Suggestion(allocation, current, None, None, n, False, "no prices loaded")
             days = sell_days(planned, state.prices, settings.market.market_share)
             schedule = schedule_plan(planned, settings.slots, days)
         except TooManyJobs as exc:
-            planned, schedule = None, None
-            problem, cut = str(exc), Decimal(exc.limit) / exc.jobs
-        except PlanError as exc:
-            return Suggestion(allocation, found, None, None, n, False, str(exc))
-        else:
-            problem, cut = overrun(schedule, settings)
-            scale = schedule.peak_capital / allocation.capital if allocation.capital else Decimal(1)
-            if not problem:
-                fitted = Suggestion(allocation, found, planned, schedule, n, True)
-                if best is None or _profit(fitted) > _profit(best):
-                    best = fitted
-                # The ISK estimate (an item's lead time at its table size, plus a cycle)
-                # can run far above the real peak: then ISK that the plan stopped at is
-                # in fact free. Re-pick with every item's ISK scaled down to match.
-                if n < MAX_ROUNDS and scale * RESCALE < 1 and _stopped_by_isk(allocation):
-                    found = rescaled(found, scale)
-                    allocation = allocate(found.chosen, lim, prefer)
-                    continue
-                return best
-            # The ISK estimate runs low when the login rhythm and selling stretch a
-            # batch: re-pick with every item's ISK scaled by how far off it was, so
-            # the weakest items drop out instead of all shrinking.
-            if schedule.peak_capital > settings.weekly.capital and scale > RESCALE:
-                found = rescaled(found, scale)
-                allocation = allocate(found.chosen, lim, prefer)
-                continue
-        if schedule is None:  # too many jobs: every item gives up its share
-            allocation = shrink(allocation, found.chosen, cut * MARGIN, lim)
+            # Every item gives up its share of the jobs.
+            problem = str(exc)
+            share = Decimal(exc.limit) / exc.jobs * MARGIN
+            allocation = shrink(allocation, current.chosen, share, lim)
             continue
-        lim = tightened(lim, allocation, schedule, settings)
-        allocation = allocate(found.chosen, lim, prefer)
+        except PlanError as exc:
+            return Suggestion(allocation, current, None, None, n, False, str(exc))
+        problem, _ = overrun(schedule, settings)
+        scale = schedule.peak_capital / allocation.capital if allocation.capital else Decimal(1)
+        isk_over = schedule.peak_capital > settings.weekly.capital
+        if not problem:
+            fitted = Suggestion(allocation, current, planned, schedule, n, True)
+            if best is None or _profit(fitted) > _profit(best):
+                best = fitted
+            # The estimate ran well above the real peak, and the ISK limit stopped an
+            # item: ISK it thought tied up is free. Try a smaller factor.
+            if n == MAX_ROUNDS or scale * RESCALE >= 1 or not _stopped_by_isk(allocation):
+                return best
+            fits_at = factor if fits_at is None else min(fits_at, factor)
+        elif isk_over and scale > RESCALE:
+            # The estimate ran low: a larger factor, so the weakest items drop out.
+            over_at = factor if over_at is None else max(over_at, factor)
+        else:
+            lim = tightened(lim, allocation, schedule, settings)
+            allocation = allocate(current.chosen, lim, prefer)
+            continue
+        step = _next_factor(factor * scale, fits_at, over_at)
+        if step is None:
+            break
+        factor = step
+        current = rescaled(found, factor)
+        allocation = allocate(current.chosen, lim, prefer)
     if best is not None:
         return best
-    return Suggestion(allocation, found, planned, schedule, MAX_ROUNDS, False, problem)
+    return Suggestion(allocation, current, planned, schedule, MAX_ROUNDS, False, problem)
+
+
+def _next_factor(
+    wanted: Decimal, fits_at: Decimal | None, over_at: Decimal | None
+) -> Decimal | None:
+    """The next ISK factor: ``wanted`` (the ratio says so), but between a factor that
+    fit and one that ran over once both are known; None when they're about equal."""
+    if fits_at is None or over_at is None:
+        return wanted
+    if fits_at <= over_at * Decimal("1.03"):
+        return None
+    if over_at < wanted < fits_at:
+        return wanted
+    return (fits_at * over_at).sqrt()
 
 
 def tightened(
