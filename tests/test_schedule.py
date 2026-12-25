@@ -171,6 +171,15 @@ def test_weekly_logins_hold_slots_until_the_next() -> None:
     assert steady_state(two, {R: 2}, D(100), logins={R: D(100)}).keeps_up
 
 
+def test_batches_that_alternate_with_the_logins_keep_up() -> None:
+    """A half-week cycle with weekly logins: every other batch waits for the next login."""
+    day, week = 86400, D(7 * 86400)
+    state = steady_state([job("react", R, day)], {R: 2}, week / 2, logins={R: week})
+    assert state.batch_seconds == (D(day), D("4.5") * day, D(day), D("4.5") * day)
+    assert state.keeps_up
+    assert state.lead == D("4.5") * day
+
+
 def test_a_two_step_reaction_chain_runs_in_halves() -> None:
     """Intermediates one week, the final reaction the next, both every week."""
     week = D(100)

@@ -217,16 +217,26 @@ class SteadyState:
 
     @property
     def keeps_up(self) -> bool:
-        """Every kind's load fits, and batches stop getting slower."""
+        """Every kind's load fits, and batches stop getting slower.
+
+        Falling behind makes each batch slower than every one before it. A
+        batch slower than only the one before can be a repeating pattern: with
+        a 3.5-day cycle and weekly reaction logins, every other batch starts
+        mid-week and waits for the next login.
+        """
         if self.schedule.unscheduled or any(v > 1 for v in self.load.values()):
             return False
-        last, before = self.batch_seconds[-1], self.batch_seconds[-2]
+        last, before = self.batch_seconds[-1], max(self.batch_seconds[:-1])
         return last <= before * Decimal("1.02") + 3600
 
     @property
     def lead(self) -> Decimal:
-        """Release to finish of the last batch: the settled time one batch takes."""
-        return self.batch_seconds[-1]
+        """The settled time one batch takes: the longest, release to finish.
+
+        Batches can alternate between shorter and longer (see ``keeps_up``);
+        when they fall behind, the last is the longest.
+        """
+        return max(self.batch_seconds)
 
 
 def steady_state(
